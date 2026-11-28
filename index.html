@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-28T23:12:28Z">
+<meta name="app-build" content="2026-11-28T23:23:38Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -298,6 +298,7 @@ button.vline { cursor: pointer; }
 @media (min-width: 640px) and (pointer: coarse) {
   .picker { width: calc(100% - 24px); max-width: 960px; height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
 }
+.picker.small { height: auto; max-height: calc(100% - 10px - env(safe-area-inset-top, 0px)); }
 .picker-head { display: flex; align-items: center; gap: 10px; padding: 18px 16px 10px; }
 .picker-head h3 { flex: 1; margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1.3rem; }
 .picker-search { padding: 0 16px 10px; display: flex; gap: 8px; }
@@ -312,6 +313,19 @@ button.vline { cursor: pointer; }
 .pick-row .pnote { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .84rem; font-weight: 400; color: var(--ink); margin-top: 2px; }
 .pick-row .chip { vertical-align: 2px; }
 .pick-btn .runs { flex: none; }
+/* Every other dropdown opens a list like the glaze one. The real <select> stays (hidden) and holds the value. */
+select.sel-native { display: none; }
+.selbtn { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 46px; padding: 8px 12px; text-align: left;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-weight: 600; color: var(--ink); font-size: 16px; }
+.selbtn .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selbtn .lbl.placeholder { color: var(--muted); font-weight: 500; }
+.filters .selbtn .lbl.placeholder { color: var(--ink); font-weight: 600; }
+.selbtn::after { content: ""; flex: none; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); margin-right: 4px; }
+.selbtn:disabled { opacity: .6; }
+.sheet.ro .selbtn { pointer-events: none; }
+.sheet.ro .selbtn::after { display: none; }
+.pp-acts .selbtn { width: auto; min-height: 38px; padding-block: 6px; }
+.pick-row .gdot.sm { font-size: 1.1rem; }
 .pick-none { margin: 8px; color: var(--muted); }
 
 /* Clay bodies list */
@@ -392,7 +406,7 @@ details.sect[open] > summary { border-bottom: 1px solid var(--line); margin-bott
 .f select + input { margin-top: 6px; }
 /* A box that has to be filled in: a "Required" tag, and a highlighted box until it is */
 .req { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--danger); font-size: .72rem; font-weight: 700; vertical-align: 1px; }
-.f.need select, .f.need input:not([hidden]) { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.f.need .selbtn, .f.need input:not([hidden]) { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 
 /* A glaze on a piece: number, glaze, coats, how and where */
 .ord { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
@@ -1744,6 +1758,73 @@ import {
     if (matchMedia("(pointer: fine)").matches) q.focus();
   }
 
+  // Every <select> in the app shows as a button that opens a list like the glaze one, for consistency.
+  // The <select> stays in the page (hidden) and keeps the value, so everything that reads it works as before.
+  const selLabel = (sel) => {
+    const lab = sel.getAttribute("aria-label"); if (lab) return lab;
+    const f = sel.closest("label, .f"); if (!f) return "Choose";
+    const first = f.querySelector("span"); const t = (first && f.firstElementChild === first ? first.textContent : f.childNodes[0] && f.childNodes[0].textContent) || "";
+    return t.replace(/Required/g, "").trim() || "Choose";
+  };
+  const selText = (sel) => { const o = sel.options[sel.selectedIndex]; return o ? o.textContent : ""; };
+  function syncSelBtn(sel) {
+    const b = sel.previousElementSibling; if (!b || !b.classList.contains("selbtn")) return;
+    const t = selText(sel), ph = !sel.value || sel.value === "__other";
+    const lbl = b.firstElementChild;
+    if (lbl.textContent !== t) lbl.textContent = t;
+    if (lbl.classList.contains("placeholder") !== (!sel.value)) lbl.classList.toggle("placeholder", !sel.value);
+    if (b.disabled !== sel.disabled) b.disabled = sel.disabled;
+    const al = `${selLabel(sel)}: ${t}`; if (b.getAttribute("aria-label") !== al) b.setAttribute("aria-label", al);
+  }
+  function fancySelects() {
+    document.querySelectorAll("select:not([data-fancy])").forEach((sel) => {
+      if (sel.closest(".picker")) return; // the glaze list's own "Whose glazes" stays a plain dropdown
+      sel.dataset.fancy = "1"; sel.classList.add("sel-native");
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "selbtn"; b.innerHTML = `<span class="lbl"></span>`;
+      sel.before(b); syncSelBtn(sel);
+      b.addEventListener("click", (e) => { e.preventDefault(); if (!sel.disabled) pickOption(sel); });
+    });
+    document.querySelectorAll("select[data-fancy]").forEach(syncSelBtn);
+  }
+  function pickOption(sel) {
+    const opts = [...sel.options].map((o) => ({ v: o.value, t: o.textContent }));
+    const title = selLabel(sel), many = opts.length > 8;
+    const icon = (o, i) => (o.v === "__other" || o.v === "__new" ? "+" : !o.v ? (i === 0 && /^(all|any|every)/i.test(o.t) ? "★" : "–") : (o.t.trim()[0] || "•").toUpperCase());
+    const ov = document.createElement("div");
+    ov.className = "picker-ov";
+    ov.innerHTML = `<div class="picker small" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="picker-head"><h3>${esc(title)}</h3><button type="button" class="btn ghost small" data-close>Close</button></div>
+      ${many ? `<div class="picker-search"><input type="search" placeholder="Search" aria-label="Search ${esc(title)}" ${TEXT_ATTRS}></div>` : ""}
+      <div class="picker-list"></div>
+    </div>`;
+    document.getElementById("sheet-root").appendChild(ov);
+    const list = ov.querySelector(".picker-list"), q = ov.querySelector("input[type=search]");
+    const draw = () => {
+      const t = q ? q.value.trim().toLowerCase() : "";
+      const hits = opts.map((o, i) => ({ ...o, i })).filter((o) => !t || !o.v || o.v.startsWith("__") || o.t.toLowerCase().includes(t));
+      list.innerHTML = hits.map((o) => `<button type="button" class="pick-row" data-i="${o.i}" aria-selected="${o.i === sel.selectedIndex}"><span class="gdot sm" aria-hidden="true">${esc(icon(o, o.i))}</span><span class="nm">${esc(o.t.replace(/^\+\s*/, ""))}</span></button>`).join("");
+    };
+    draw();
+    if (q) q.addEventListener("input", draw);
+    ov.addEventListener("click", (e) => {
+      if (e.target === ov || e.target.closest("[data-close]")) return ov.remove();
+      const r = e.target.closest(".pick-row"); if (!r) return;
+      ov.remove();
+      const i = Number(r.dataset.i);
+      if (i !== sel.selectedIndex) {
+        sel.selectedIndex = i;
+        sel.dispatchEvent(new Event("input", { bubbles: true }));
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (sel.isConnected) { syncSelBtn(sel); const b = sel.previousElementSibling; if (b && b.isConnected && !sel.value.startsWith("__")) b.focus({ preventScroll: true }); }
+    });
+    const cur = list.querySelector('[aria-selected="true"]'); if (cur) cur.scrollIntoView({ block: "center" });
+    if (q && matchMedia("(pointer: fine)").matches) q.focus();
+  }
+  if (window.MutationObserver) new MutationObserver(fancySelects).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("change", (e) => { if (e.target.matches && e.target.matches("select[data-fancy]")) syncSelBtn(e.target); }, true);
+
   // Photo tiles in a popup. Each item is { id, src }: id is the stored photo, "" for one not saved yet.
   function photoTile(ph, i, { cover = false, label = "photo", count = 1 } = {}) {
     return `<div class="ph">
@@ -2127,7 +2208,7 @@ import {
         if (!readChoice(el, "p-form")) {
           const ff = el.querySelector("#p-form-f"), other = el.querySelector("#p-form").value === "__other";
           ff.classList.add("need"); ff.scrollIntoView({ block: "center", behavior: "smooth" });
-          el.querySelector(other ? "#p-form-other" : "#p-form").focus();
+          el.querySelector(other ? "#p-form-other" : "#p-form-f .selbtn").focus();
           toast(other ? "Type the form of this piece." : "Choose the form of this piece (mug, bowl…).", "warn"); return;
         }
         if (photos.some((ph) => !ph.src && !ph.id) || (bottom && !bottom.src && !bottom.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
