@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-28T23:03:10Z">
+<meta name="app-build" content="2026-11-28T23:12:28Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -390,6 +390,9 @@ details.sect[open] > summary { border-bottom: 1px solid var(--line); margin-bott
 .f > span { display: block; }
 .f .pills { margin-top: 2px; }
 .f select + input { margin-top: 6px; }
+/* A box that has to be filled in: a "Required" tag, and a highlighted box until it is */
+.req { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--danger); font-size: .72rem; font-weight: 700; vertical-align: 1px; }
+.f.need select, .f.need input:not([hidden]) { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 
 /* A glaze on a piece: number, glaze, coats, how and where */
 .ord { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
@@ -1955,11 +1958,11 @@ import {
             <input class="vh" type="file" id="p-bfile" accept="image/*" tabindex="-1" aria-hidden="true">
           </div>
           <label class="f full">Piece<input id="p-title" required value="${esc(p.name)}" placeholder="e.g. Blue serving bowl" ${TEXT_ATTRS} autocapitalize="sentences"></label>
+          <label class="f full${p.form ? "" : " need"}" id="p-form-f"><span>Form <b class="req">Required</b></span>${choice("p-form", withUsed(FORMS, "form"), p.form || "", "e.g. Butter dish", "Choose a form…")}</label>
         </div>
         <div class="sects">
           ${sect("about", "About the piece", `
             ${mine ? "" : `<label class="f full">Artist (who made it)${choice("p-artist", artistList, p.artist || "", "Their name")}</label>`}
-            <label class="f">Form${choice("p-form", withUsed(FORMS, "form"), p.form || "", "e.g. Butter dish")}</label>
             <div class="f"><span>Size</span>${pillSet("p-size", SIZES, [p.size || ""], { single: true, label: "Size" })}</div>
             <div class="f full"><span>Technique</span>${pillSet("p-tech", TECHNIQUES, p.techniques || [], { label: "Technique" })}</div>
             ${textIn("p-slab", "Slab thickness / size", p.slab, "If slab built, e.g. 1/4 inch", { full: true })}
@@ -2114,10 +2117,19 @@ import {
       wireForm(el);
 
       el.querySelector("#p-cancel").addEventListener("click", closeSheet);
+      const formNeed = () => el.querySelector("#p-form-f").classList.toggle("need", !readChoice(el, "p-form"));
+      el.querySelector("#p-form").addEventListener("change", formNeed);
+      el.querySelector("#p-form-other").addEventListener("input", formNeed);
       el.querySelector("#pform").addEventListener("submit", async (e) => {
         e.preventDefault();
         const name = el.querySelector("#p-title").value.trim();
         if (!name) { el.querySelector("#p-title").focus(); toast("Give the piece a name.", "warn"); return; }
+        if (!readChoice(el, "p-form")) {
+          const ff = el.querySelector("#p-form-f"), other = el.querySelector("#p-form").value === "__other";
+          ff.classList.add("need"); ff.scrollIntoView({ block: "center", behavior: "smooth" });
+          el.querySelector(other ? "#p-form-other" : "#p-form").focus();
+          toast(other ? "Type the form of this piece." : "Choose the form of this piece (mug, bowl…).", "warn"); return;
+        }
         if (photos.some((ph) => !ph.src && !ph.id) || (bottom && !bottom.src && !bottom.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
         let clay = el.querySelector("#p-clay").value;
         if (clay === "__new") {
