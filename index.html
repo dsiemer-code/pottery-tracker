@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-27T16:22:44Z">
+<meta name="app-build" content="2026-11-28T23:03:10Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -273,6 +273,9 @@ button.vline { cursor: pointer; }
 .ph .loading { width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted); font-size: .8rem; }
 .ph-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; }
 .ph-acts button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.92); color: #2B231E; font-size: 1.05rem; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.25); line-height: 1; padding: 0; }
+.ph-move { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 6px; }
+.ph-move button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.92); color: #2B231E; font-size: 1.2rem; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.25); line-height: 1; padding: 0; }
+.sheet.ro .ph-move { display: none; }
 .ph .cover { position: absolute; left: 6px; bottom: 6px; background: var(--accent); color: var(--accent-ink); font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
 .ph-add { aspect-ratio: 1; border-radius: 12px; border: 2px dashed var(--line); background: none; color: var(--accent); font-weight: 600; font-size: .9rem; display: grid; place-content: center; gap: 2px; text-align: center; padding: 8px; }
 .ph-add b { font-size: 1.5rem; line-height: 1; }
@@ -1739,7 +1742,7 @@ import {
   }
 
   // Photo tiles in a popup. Each item is { id, src }: id is the stored photo, "" for one not saved yet.
-  function photoTile(ph, i, { cover = false, label = "photo" } = {}) {
+  function photoTile(ph, i, { cover = false, label = "photo", count = 1 } = {}) {
     return `<div class="ph">
       ${ph.src ? `<button type="button" class="img" data-ph-view="${i}" aria-label="See ${label} ${i + 1} bigger"><img src="${esc(ph.src)}" alt=""></button>` : `<div class="loading">Loading…</div>`}
       ${cover ? `<span class="cover">Cover</span>` : ""}
@@ -1748,6 +1751,10 @@ import {
         ${ph.src ? `<button type="button" data-ph-rot="${i}" aria-label="Rotate ${label} ${i + 1} a quarter turn" title="Rotate">↻</button>` : ""}
         <button type="button" data-ph-rm="${i}" aria-label="Remove ${label} ${i + 1}" title="Remove">×</button>
       </div>
+      ${count > 1 ? `<div class="ph-move">
+        ${i > 0 ? `<button type="button" data-ph-move="${i}" data-dir="-1" aria-label="Move ${label} ${i + 1} earlier" title="Move earlier">‹</button>` : ""}
+        ${i < count - 1 ? `<button type="button" data-ph-move="${i}" data-dir="1" aria-label="Move ${label} ${i + 1} later" title="Move later">›</button>` : ""}
+      </div>` : ""}
     </div>`;
   }
 
@@ -1759,6 +1766,12 @@ import {
     return `<select id="${id}" data-choice="${id}-other"><option value="">${blank}</option>${opts.map((o) => opt(o, val)).join("")}<option value="__other"${custom ? " selected" : ""}>Other…</option></select>
       <input id="${id}-other"${custom ? "" : " hidden"} value="${custom ? esc(val) : ""}" placeholder="${esc(ph)}" ${TEXT_ATTRS} autocapitalize="sentences" aria-label="Type your own">`;
   }
+  // A pick list plus anything typed under "Other…" on an earlier piece, so it can be picked next time
+  const withUsed = (list, key) => {
+    const seen = new Set(list.map((x) => x.toLowerCase())), extra = [];
+    for (const p of state.pieces) { const v = (p[key] || "").trim(); if (v && !seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); extra.push(v); } }
+    return [...list, ...extra.sort((a, b) => a.localeCompare(b))];
+  };
   const readChoice = (el, id) => { const v = el.querySelector("#" + id).value; return v === "__other" ? el.querySelector(`#${id}-other`).value.trim() : v; };
   // Buttons to tap on and off. opts: strings, or [value, label]. single: only one can be on (tap again to clear).
   function pillSet(id, opts, chosen, { single = false, label = "" } = {}) {
@@ -1946,7 +1959,7 @@ import {
         <div class="sects">
           ${sect("about", "About the piece", `
             ${mine ? "" : `<label class="f full">Artist (who made it)${choice("p-artist", artistList, p.artist || "", "Their name")}</label>`}
-            <label class="f">Form${choice("p-form", FORMS, p.form || "", "e.g. Butter dish")}</label>
+            <label class="f">Form${choice("p-form", withUsed(FORMS, "form"), p.form || "", "e.g. Butter dish")}</label>
             <div class="f"><span>Size</span>${pillSet("p-size", SIZES, [p.size || ""], { single: true, label: "Size" })}</div>
             <div class="f full"><span>Technique</span>${pillSet("p-tech", TECHNIQUES, p.techniques || [], { label: "Technique" })}</div>
             ${textIn("p-slab", "Slab thickness / size", p.slab, "If slab built, e.g. 1/4 inch", { full: true })}
@@ -1972,13 +1985,13 @@ import {
               <div id="p-lines"></div>
               <button class="btn ghost small" type="button" id="p-add-line">+ Add a glaze</button>
             </div>
-            <label class="f full">Layering technique${choice("p-layering", LAYERING, p.layering || "", "e.g. Dip, then pour over the rim")}</label>
+            <label class="f full">Layering technique${choice("p-layering", withUsed(LAYERING, "layering"), p.layering || "", "e.g. Dip, then pour over the rim")}</label>
             <label class="f full">Description of the glazes<textarea id="p-gnotes" rows="3" placeholder="How they look together, where they overlap or break" ${TEXT_ATTRS} autocapitalize="sentences">${esc(p.glazeNotes)}</textarea></label>
             <div class="f full"><span>Decorations</span>${pillSet("p-decor", DECOR, p.decor || [], { label: "Decorations" })}</div>
             ${textIn("p-dtech", "Decorative techniques", p.decorTech, "e.g. Carved leaves, wax resist on the rim", { full: true })}
             ${textIn("p-tools", "Tools used", p.tools, "e.g. Rib, loop tool, stamps", { full: true })}`)}
           ${sect("firing", "Firing", `
-            <label class="f full">Firing type${choice("p-firing", FIRINGS, p.firing || "", "e.g. Pit fired")}</label>
+            <label class="f full">Firing type${choice("p-firing", withUsed(FIRINGS, "firing"), p.firing || "", "e.g. Pit fired")}</label>
             ${textIn("p-bisque", "Bisque temp / cone", p.bisqueTemp, "e.g. Cone 04")}
             ${textIn("p-gfire", "Glaze firing temp / cone", p.fireTemp, "e.g. Cone 6")}`)}
           ${canEdit() ? sect("price", "Price range", `
@@ -1994,17 +2007,18 @@ import {
       </div>`, (el) => {
       const box = el.querySelector("#p-photos");
       const showPhotos = () => {
-        box.innerHTML = photos.map((ph, i) => photoTile(ph, i, { cover: i === 0 && photos.length > 1 })).join("")
+        box.innerHTML = photos.map((ph, i) => photoTile(ph, i, { cover: i === 0 && photos.length > 1, count: photos.length })).join("")
           + (photos.length < MAX_PHOTOS ? `<button type="button" class="ph-add" id="p-photo-add"><b>+</b>${photos.length ? "Add photo" : "Add photos"}</button>` : "");
-        el.querySelector("#p-photo-hint").textContent = photos.length > 1 ? "The cover shows first on the card. ★ makes a photo the cover, ↻ turns it. Tap a photo to crop it." : photos.length ? "↻ turns a photo that came in sideways. Tap it to crop it." : "";
+        el.querySelector("#p-photo-hint").textContent = photos.length > 1 ? "The cover shows first on the card. ‹ › move a photo, ★ makes it the cover, ↻ turns it. Tap a photo to crop it." : photos.length ? "↻ turns a photo that came in sideways. Tap it to crop it." : "";
       };
       showPhotos();
       // Photos already saved may not be on this device yet
       photos.forEach((ph) => { if (!ph.src) loadPhoto(ph.id).then((src) => { if (src) { ph.src = src; if (box.isConnected) showPhotos(); } }); });
       box.addEventListener("click", async (e) => {
         if (e.target.closest("#p-photo-add")) return el.querySelector("#p-file").click();
-        const b = e.target.closest("[data-ph-view],[data-ph-rm],[data-ph-rot],[data-ph-cover]"); if (!b) return;
-        const { phView, phRm, phRot, phCover } = b.dataset;
+        const b = e.target.closest("[data-ph-view],[data-ph-rm],[data-ph-rot],[data-ph-cover],[data-ph-move]"); if (!b) return;
+        const { phView, phRm, phRot, phCover, phMove, dir } = b.dataset;
+        if (phMove !== undefined) { const k = Number(phMove), to = k + Number(dir); [photos[k], photos[to]] = [photos[to], photos[k]]; return showPhotos(); }
         if (phView !== undefined) return viewPhotos(photos.map((x) => x.src), Number(phView), el.querySelector("#p-title").value.trim(), {
           // A re-cropped photo is saved as a new one (the old one is removed on save), like a rotated one
           onCrop: async (k) => { const ph = photos[k]; const out = ph && await cropPhoto(ph.src); if (out) { ph.src = out; ph.id = ""; showPhotos(); } },
@@ -2253,15 +2267,16 @@ import {
       </div>`, (el) => {
       const box = el.querySelector("#i-photos");
       const showPhotos = () => {
-        box.innerHTML = photos.map((ph, i) => photoTile(ph, i, { cover: i === 0 && photos.length > 1 })).join("")
+        box.innerHTML = photos.map((ph, i) => photoTile(ph, i, { cover: i === 0 && photos.length > 1, count: photos.length })).join("")
           + (photos.length < MAX_PHOTOS ? `<button type="button" class="ph-add" id="i-photo-add"><b>+</b>${photos.length ? "Add photo" : "Add photos"}</button>` : "");
       };
       showPhotos();
       photos.forEach((ph) => { if (!ph.src) loadPhoto(ph.id).then((src) => { if (src) { ph.src = src; if (box.isConnected) showPhotos(); } }); });
       box.addEventListener("click", async (e) => {
         if (e.target.closest("#i-photo-add")) return el.querySelector("#i-file").click();
-        const b = e.target.closest("[data-ph-view],[data-ph-rm],[data-ph-rot],[data-ph-cover]"); if (!b) return;
-        const { phView, phRm, phRot, phCover } = b.dataset;
+        const b = e.target.closest("[data-ph-view],[data-ph-rm],[data-ph-rot],[data-ph-cover],[data-ph-move]"); if (!b) return;
+        const { phView, phRm, phRot, phCover, phMove, dir } = b.dataset;
+        if (phMove !== undefined) { const k = Number(phMove), to = k + Number(dir); [photos[k], photos[to]] = [photos[to], photos[k]]; return showPhotos(); }
         if (phView !== undefined) return viewPhotos(photos.map((x) => x.src), Number(phView), "Inspiration");
         if (phRm !== undefined) { photos.splice(Number(phRm), 1); return showPhotos(); }
         if (phCover !== undefined) { photos.unshift(photos.splice(Number(phCover), 1)[0]); showPhotos(); return toast("That photo now shows first"); }
