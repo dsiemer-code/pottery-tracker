@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-29T16:07:03Z">
+<meta name="app-build" content="2026-11-29T16:12:02Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -2038,7 +2038,7 @@ import {
             <p class="hint">The bottom of the piece: the foot, your mark, the bare clay.</p>
             <input class="vh" type="file" id="p-bfile" accept="image/*" tabindex="-1" aria-hidden="true">
           </div>
-          <label class="f full">Piece<input id="p-title" required value="${esc(p.name)}" placeholder="e.g. Blue serving bowl" ${TEXT_ATTRS} autocapitalize="sentences"></label>
+          <label class="f full${p.name ? "" : " need"}" id="p-title-f"><span>Piece <b class="req">Required</b></span><input id="p-title" required value="${esc(p.name)}" placeholder="e.g. Blue serving bowl" ${TEXT_ATTRS} autocapitalize="sentences"></label>
           <label class="f full${p.form ? "" : " need"}" id="p-form-f"><span>Form <b class="req">Required</b></span>${choice("p-form", withUsed(FORMS, "form"), p.form || "", "e.g. Butter dish", "Choose a form…")}</label>
         </div>
         <div class="sects">
@@ -2201,10 +2201,11 @@ import {
       const formNeed = () => el.querySelector("#p-form-f").classList.toggle("need", !readChoice(el, "p-form"));
       el.querySelector("#p-form").addEventListener("change", formNeed);
       el.querySelector("#p-form-other").addEventListener("input", formNeed);
+      el.querySelector("#p-title").addEventListener("input", (e) => el.querySelector("#p-title-f").classList.toggle("need", !e.target.value.trim()));
       el.querySelector("#pform").addEventListener("submit", async (e) => {
         e.preventDefault();
         const name = el.querySelector("#p-title").value.trim();
-        if (!name) { el.querySelector("#p-title").focus(); toast("Give the piece a name.", "warn"); return; }
+        if (!name) { el.querySelector("#p-title-f").classList.add("need"); el.querySelector("#p-title").focus(); toast("Give the piece a name.", "warn"); return; }
         if (!readChoice(el, "p-form")) {
           const ff = el.querySelector("#p-form-f"), other = el.querySelector("#p-form").value === "__other";
           ff.classList.add("need"); ff.scrollIntoView({ block: "center", behavior: "smooth" });
