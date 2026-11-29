@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-28T23:23:38Z">
+<meta name="app-build" content="2026-11-29T16:07:03Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -2909,9 +2909,19 @@ import {
     if (open) { root.style.setProperty("--kb-h", vv.height + "px"); root.style.setProperty("--kb-top", vv.offsetTop + "px"); }
     else { root.style.removeProperty("--kb-h"); root.style.removeProperty("--kb-top"); }
   }
+  // iOS draws the typing cursor where the box was before the popup moved for the keyboard, so it can sit
+  // below the box. Setting the selection again makes it redraw the cursor where the box is now.
+  function recaret() {
+    var a = document.activeElement;
+    if (!a || !inPopup(a) || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
+    try { var st = a.selectionStart, en = a.selectionEnd, dir = a.selectionDirection; if (st == null) return; a.setSelectionRange(st, en, dir || "none"); } catch (e) {}
+  }
+  var caretT = 0;
+  function recaretSoon() { clearTimeout(caretT); caretT = setTimeout(recaret, 120); }
   function reveal() {
     var a = document.activeElement;
-    if (a && typing.test(a.tagName) && inPopup(a)) a.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (a && typing.test(a.tagName) && inPopup(a)) a.scrollIntoView({ block: "center" });
+    recaretSoon();
   }
   vv.addEventListener("resize", function () { fit(); setTimeout(reveal, 60); });
   // After the iPhone share or print screen closes, a scrolling popup can stop responding to touch until it's re-laid out.
@@ -2932,7 +2942,9 @@ import {
     else if (zoomed) { clearTimeout(settle); settle = setTimeout(function () { zoomed = false; unstick(); }, 250); }
   });
   document.addEventListener("gestureend", function () { setTimeout(unstick, 300); });
-  vv.addEventListener("scroll", fit);
+  vv.addEventListener("scroll", function () { fit(); recaretSoon(); });
+  // Scrolling the popup while typing can leave the cursor behind too
+  document.addEventListener("scroll", function (e) { if (e.target && e.target.nodeType === 1 && inPopup(e.target) && root.classList.contains("kb-open")) recaretSoon(); }, true);
   document.addEventListener("focusin", function (e) { if (typing.test(e.target.tagName) && inPopup(e.target)) setTimeout(function () { fit(); reveal(); }, 350); });
 })();
 </script>
