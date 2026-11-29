@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-29T16:12:02Z">
+<meta name="app-build" content="2026-11-29T19:31:25Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -203,6 +203,11 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 }
 
 /* Sheet */
+/* While a popup is open the page behind it can't scroll, so a swipe in the popup never moves the pieces list
+   (iPhone hands the swipe to the page when the popup is at its top or bottom). The scroll bar keeps its room on computers. */
+html { scrollbar-gutter: stable; }
+html.locked, html.locked body { overflow: hidden; }
+.sheet, .picker-list, .sv-page, .overlay, .picker-ov { overscroll-behavior: contain; }
 .overlay { position: fixed; inset: 0; z-index: 20; background: rgba(24,16,10,.45); display: flex; align-items: flex-end; justify-content: center; }
 @media (min-width: 640px) { .overlay { align-items: center; } }
 .sheet { background: var(--surface); width: 100%; max-width: 560px; max-height: 92%; overflow: auto;
@@ -2904,8 +2909,13 @@ import {
   var vv = window.visualViewport; if (!vv) return;
   var root = document.documentElement, typing = /^(INPUT|TEXTAREA|SELECT)$/;
   function inPopup(el) { return el && el.closest && el.closest(".sheet, .picker"); }
+  var wasOpen = false;
   function fit() {
     var open = window.innerHeight - vv.height > 120 && vv.scale < 1.05; // keyboard (not pinch-zoom) is taking space
+    // When the keyboard goes away, iPhone can leave the page shifted: the popup shows in one place but taps and
+    // swipes land on the pieces list behind it. Settle everything back once it has closed.
+    if (wasOpen && !open) setTimeout(settle, 80);
+    wasOpen = open;
     root.classList.toggle("kb-open", open);
     if (open) { root.style.setProperty("--kb-h", vv.height + "px"); root.style.setProperty("--kb-top", vv.offsetTop + "px"); }
     else { root.style.removeProperty("--kb-h"); root.style.removeProperty("--kb-top"); }
@@ -2933,6 +2943,11 @@ import {
       var top = el.scrollTop; el.style.overflow = "hidden"; void el.offsetHeight; el.style.overflow = ""; el.scrollTop = top;
     });
   }
+  function settle() {
+    window.scrollTo(window.scrollX, window.scrollY); // makes iPhone line up where things are drawn with where taps go
+    unstick();
+  }
+  document.addEventListener("focusout", function (e) { if (typing.test(e.target.tagName) && inPopup(e.target)) setTimeout(function () { if (!typing.test((document.activeElement || {}).tagName || "")) { fit(); settle(); } }, 300); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(unstick, 50); });
   window.addEventListener("focus", function () { setTimeout(unstick, 50); });
   window.addEventListener("pageshow", function () { setTimeout(unstick, 50); });
@@ -2944,6 +2959,14 @@ import {
   });
   document.addEventListener("gestureend", function () { setTimeout(unstick, 300); });
   vv.addEventListener("scroll", function () { fit(); recaretSoon(); });
+  // Lock the page behind any open popup, photo viewer or cropper
+  var sroot = document.getElementById("sheet-root");
+  function lock() { root.classList.toggle("locked", !!((sroot && sroot.children.length) || document.querySelector("body > .viewer, body > .cropper, .signview"))); }
+  if (window.MutationObserver) {
+    var mo = new MutationObserver(lock);
+    if (sroot) mo.observe(sroot, { childList: true });
+    mo.observe(document.body, { childList: true });
+  }
   // Scrolling the popup while typing can leave the cursor behind too
   document.addEventListener("scroll", function (e) { if (e.target && e.target.nodeType === 1 && inPopup(e.target) && root.classList.contains("kb-open")) recaretSoon(); }, true);
   document.addEventListener("focusin", function (e) { if (typing.test(e.target.tagName) && inPopup(e.target)) setTimeout(function () { fit(); reveal(); }, 350); });
