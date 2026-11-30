@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-29T19:31:25Z">
+<meta name="app-build" content="2026-11-30T22:50:12Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -205,7 +205,7 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 /* Sheet */
 /* While a popup is open the page behind it can't scroll, so a swipe in the popup never moves the pieces list
    (iPhone hands the swipe to the page when the popup is at its top or bottom). The scroll bar keeps its room on computers. */
-html { scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; touch-action: manipulation; } /* no double-tap zoom */
 html.locked, html.locked body { overflow: hidden; }
 .sheet, .picker-list, .sv-page, .overlay, .picker-ov { overscroll-behavior: contain; }
 .overlay { position: fixed; inset: 0; z-index: 20; background: rgba(24,16,10,.45); display: flex; align-items: flex-end; justify-content: center; }
@@ -347,7 +347,7 @@ select.sel-native { display: none; }
 /* Full-screen photo */
 .viewer { position: fixed; inset: 0; z-index: 50; background: rgba(10,7,5,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(56px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
-.viewer img { max-width: 100%; max-height: calc(100% - 80px); object-fit: contain; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.viewer img { touch-action: none; transform-origin: 0 0; will-change: transform; max-width: 100%; max-height: calc(100% - 80px); object-fit: contain; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
 .viewer .cap { color: #fff; font-weight: 600; text-align: center; }
 .viewer .bar { display: flex; gap: 10px; align-items: center; }
 .viewer .bar .btn.ghost { color: #fff; border-color: rgba(255,255,255,.35); min-width: 48px; font-size: 1.2rem; }
@@ -1704,12 +1704,55 @@ import {
           ${onCrop ? `<button class="btn small v-crop" data-v="crop">Crop</button>` : ""}</div>` : ""}`;
     };
     draw();
+    // Pinch to zoom the photo, drag to look around, double-tap to zoom in or back out
+    let z = { s: 1, x: 0, y: 0 }, pts = new Map(), g0 = null, lastTap = 0, moved = false;
+    const img = () => root.querySelector("img");
+    const apply = () => { const m = img(); if (m) m.style.transform = z.s === 1 ? "" : `translate(${z.x}px, ${z.y}px) scale(${z.s})`; };
+    const reset = () => { z = { s: 1, x: 0, y: 0 }; apply(); };
+    const clampZ = () => {
+      const m = img(); if (!m) return;
+      z.s = Math.min(5, Math.max(1, z.s)); if (z.s === 1) { z.x = z.y = 0; return; }
+      const w = m.offsetWidth, h = m.offsetHeight;
+      z.x = Math.min(0, Math.max(w - w * z.s, z.x)); z.y = Math.min(0, Math.max(h - h * z.s, z.y));
+    };
+    const local = (p) => { const r = img().getBoundingClientRect(); return { x: p.x - r.left + z.x, y: p.y - r.top + z.y }; }; // point in the unzoomed photo's frame
+    const zoomAt = (s, cx, cy) => { const k = s / z.s; z.x = cx - (cx - z.x) * k; z.y = cy - (cy - z.y) * k; z.s = s; clampZ(); apply(); };
+    root.addEventListener("pointerdown", (e) => {
+      if (!e.target.matches("img")) return;
+      try { e.target.setPointerCapture(e.pointerId); } catch (ex) {}
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+      const a = [...pts.values()];
+      g0 = { z: { ...z }, a };
+      if (a.length === 2) g0.d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), g0.c = local({ x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 });
+    });
+    root.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId) || !g0) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = true;
+      const a = [...pts.values()];
+      if (a.length === 2 && g0.d) {
+        const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+        z = { ...g0.z }; zoomAt(g0.z.s * d / g0.d, g0.c.x, g0.c.y);
+      } else if (a.length === 1 && z.s > 1 && g0.a.length === 1) {
+        z.x = g0.z.x + (a[0].x - g0.a[0].x); z.y = g0.z.y + (a[0].y - g0.a[0].y); clampZ(); apply();
+      }
+    });
+    const up = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (!pts.size && !moved && e.type === "pointerup") {
+        const now = Date.now();
+        if (now - lastTap < 300) { lastTap = 0; if (z.s > 1) reset(); else { const c = local({ x: e.clientX, y: e.clientY }); zoomAt(2.5, c.x, c.y); } }
+        else lastTap = now;
+      }
+      const a = [...pts.values()]; g0 = a.length ? { z: { ...z }, a } : null;
+    };
+    root.addEventListener("pointerup", up); root.addEventListener("pointercancel", up);
     root.addEventListener("click", (e) => {
       const b = e.target.closest("[data-v]");
       if (!b) { if (e.target === root) root.remove(); return; }
       if (b.dataset.v === "close") return root.remove();
       if (b.dataset.v === "crop") { root.remove(); return onCrop(list[i].k); }
-      i = (i + Number(b.dataset.v) + photos.length) % photos.length; draw();
+      i = (i + Number(b.dataset.v) + photos.length) % photos.length; draw(); reset();
     });
     document.body.appendChild(root);
     root.querySelector(".v-close").focus();
@@ -2914,7 +2957,7 @@ import {
     var open = window.innerHeight - vv.height > 120 && vv.scale < 1.05; // keyboard (not pinch-zoom) is taking space
     // When the keyboard goes away, iPhone can leave the page shifted: the popup shows in one place but taps and
     // swipes land on the pieces list behind it. Settle everything back once it has closed.
-    if (wasOpen && !open) setTimeout(settle, 80);
+    if (wasOpen && !open) setTimeout(settlePage, 80);
     wasOpen = open;
     root.classList.toggle("kb-open", open);
     if (open) { root.style.setProperty("--kb-h", vv.height + "px"); root.style.setProperty("--kb-top", vv.offsetTop + "px"); }
@@ -2943,14 +2986,18 @@ import {
       var top = el.scrollTop; el.style.overflow = "hidden"; void el.offsetHeight; el.style.overflow = ""; el.scrollTop = top;
     });
   }
-  function settle() {
+  function settlePage() {
     window.scrollTo(window.scrollX, window.scrollY); // makes iPhone line up where things are drawn with where taps go
     unstick();
   }
-  document.addEventListener("focusout", function (e) { if (typing.test(e.target.tagName) && inPopup(e.target)) setTimeout(function () { if (!typing.test((document.activeElement || {}).tagName || "")) { fit(); settle(); } }, 300); });
+  document.addEventListener("focusout", function (e) { if (typing.test(e.target.tagName) && inPopup(e.target)) setTimeout(function () { if (!typing.test((document.activeElement || {}).tagName || "")) { fit(); settlePage(); } }, 300); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(unstick, 50); });
   window.addEventListener("focus", function () { setTimeout(unstick, 50); });
   window.addEventListener("pageshow", function () { setTimeout(unstick, 50); });
+  // No pinch-zooming the app itself: it threw popups out of line. Photos zoom in the photo viewer instead.
+  function inViewer(e) { return e.target && e.target.closest && e.target.closest(".viewer img"); }
+  ["gesturestart", "gesturechange"].forEach(function (t) { document.addEventListener(t, function (e) { e.preventDefault(); }, { passive: false }); });
+  document.addEventListener("touchmove", function (e) { if (e.touches.length > 1 && !inViewer(e)) e.preventDefault(); }, { passive: false });
   // Pinch-zooming in and back out can leave a popup unable to scroll too: once the zoom settles back to normal, nudge it
   var zoomed = false, settle = 0;
   vv.addEventListener("resize", function () {
