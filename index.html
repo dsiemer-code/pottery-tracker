@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-11-30T22:50:12Z">
+<meta name="app-build" content="2026-12-01T17:05:49Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -415,7 +415,9 @@ details.sect[open] > summary { border-bottom: 1px solid var(--line); margin-bott
 
 /* A glaze on a piece: number, glaze, coats, how and where */
 .ord { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
-.gline-row { display: grid; gap: 8px; grid-template-columns: 104px 1fr; }
+.gline-row { display: grid; gap: 8px; grid-template-columns: 104px 1fr; align-items: start; }
+.mslots { display: grid; gap: 6px; min-width: 0; }
+.mslots .selbtn .lbl { white-space: normal; line-height: 1.25; }
 .coats { position: relative; display: block; }
 .coats input { padding-right: 52px; }
 .coats span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: .85rem; pointer-events: none; }
@@ -467,7 +469,7 @@ details.sect[open] > summary { border-bottom: 1px solid var(--line); margin-bott
 .pp-card { display: grid; gap: 8px; justify-items: start; background: var(--good-soft); border-radius: 12px; padding: 12px 14px; }
 
 /* Read-only popups (students) */
-.sheet.ro .ph-acts, .sheet.ro .ph-add, .sheet.ro #p-add-line, .sheet.ro .l-remove, .sheet.ro #p-photo-hint, .sheet.ro .photo-one .hint { display: none; }
+.sheet.ro .ph-acts, .sheet.ro .ph-add, .sheet.ro #p-add-line, .sheet.ro .l-remove, .sheet.ro #p-photo-hint, .sheet.ro #g-photo-hint, .sheet.ro .photo-one .hint { display: none; }
 .sheet.ro .pills button, .sheet.ro .pick-btn { pointer-events: none; }
 .sheet.ro .pick-btn::after { display: none; }
 .sheet.ro input:disabled, .sheet.ro select:disabled, .sheet.ro textarea:disabled { opacity: 1; color: var(--ink); -webkit-text-fill-color: var(--ink); }
@@ -561,13 +563,31 @@ import {
   // A piece's status is the latest of these that has a date. "Finished" is the piece's date field.
   const STAGES = [["thrown", "Thrown / built"], ["trimmed", "Trimmed"], ["bisqued", "Bisqued"], ["glazed", "Glazed"], ["finished", "Finished"]];
   const FIRINGS = ["Oxidation", "Reduction", "Wood", "Soda", "Raku", "Luster"];
-  const METHODS = ["Brushed", "Dipped", "Poured", "Sprayed", "Squeeze bottle", "Spatter", "Sponged", "Trailed"];
+  // How a glaze went on. A line can have several, saved as one text joined with ", " (e.g. "Brushed, Applied prebisque (greenware)").
+  const METHODS = ["Applied prebisque (greenware)", "Blended in clay", "Brushed", "Decals", "Dipped", "Dots", "Poured", "Spatter", "Sponged", "Sprayed", "Squeeze bottle", "Trailed", "Transfer"];
+  const splitMethods = (m) => String(m || "").split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
   const LAYERING = ["Frozen pond", "Overlapping randomly", "Dip over dip", "Rim only"];
   const DECOR = ["Slip", "Underglaze", "Stroke & Coat", "Stain", "Carving", "Stamping", "Sgraffito", "Wax resist", "Refire"];
   // Supplies share one list (stored as "glazes"); type says which kind. Records saved before types existed are glazes.
-  const SUPPLY_TYPES = [["glaze", "Glaze"], ["underglaze", "Underglaze"], ["strokecoat", "Stroke & Coat"], ["stain", "Stain"], ["lowfire", "Low-fire glaze"], ["slip", "Slip"], ["clay", "Clay body"], ["other", "Other"]];
+  // The kinds offered in the pick list. Anything typed under "Other…" is saved as its own words and offered again after.
+  const SUPPLY_TYPES = [["glaze", "Midfire (cone 5-6) glaze"], ["strokecoat", "Stroke & Coat"], ["underglaze", "Underglaze"], ["engobe", "Engobe"], ["lowfire", "Lowfire (cone 04)"], ["transfer", "Transfer"], ["clay", "Clay body"]];
+  // Older kinds: still shown for things saved with them, but not offered for new ones
+  const OLD_TYPES = [["stain", "Stain"], ["slip", "Slip"], ["other", "Other"]];
   const typeOf = (g) => g.type || "glaze";
-  const typeLabel = (t) => (SUPPLY_TYPES.find(([k]) => k === (t || "glaze")) || [, "Other"])[1];
+  const typeLabel = (t) => ([...SUPPLY_TYPES, ...OLD_TYPES].find(([k]) => k === (t || "glaze")) || [, t])[1];
+  // A typed kind that matches a listed one (by its key or label) becomes that one
+  const typeKey = (txt) => {
+    const t = (txt || "").trim(), l = t.toLowerCase(); if (!t) return "";
+    const hit = [...SUPPLY_TYPES, ...OLD_TYPES, ["glaze", "Glaze"], ["glaze", "Midfire glaze"], ["glaze", "Midfire"], ["lowfire", "Low-fire glaze"], ["lowfire", "Lowfire"], ["lowfire", "Lowfire glaze"], ["strokecoat", "Stroke and Coat"]]
+      .find(([k, lb]) => k === l || lb.toLowerCase() === l);
+    return hit ? hit[0] : t;
+  };
+  // Every kind to offer: the list, then older or typed kinds that something is saved with
+  const allTypes = (keep = "") => {
+    const out = SUPPLY_TYPES.slice(), seen = new Set(out.map(([k]) => k));
+    for (const k of [...state.glazes.map(typeOf), keep].filter(Boolean)) if (!seen.has(k)) { seen.add(k); out.push([k, typeLabel(k)]); }
+    return out;
+  };
 
   const state = { tab: "pieces", pieces: [], glazes: [], ideas: [], isearch: "", filterBy: "", shows: [], showPast: false, showsOf: "", settings: {}, loaded: { p: false, g: false }, search: "", gsearch: "", filterGlaze: "", filterRating: "", filterType: "", filterForm: "", filterTag: "", filterStatus: "", filterArtist: "", filterOwner: "Studio", filterRuns: "", pickOwner: "Studio", offline: false, strip: {}, role: null, me: null, members: [], requests: [], accessError: false };
 
@@ -886,6 +906,10 @@ import {
     else write(() => deleteDoc(ref("photos", id)));
   }
   const pieceIds = (p) => (Array.isArray(p.photoIds) ? p.photoIds : []);
+  // A glaze or supply can have up to 4 photos (photoIds); photoId is always the first, which shows on cards and in the glaze list.
+  // Ones saved before there could be more than one only have photoId.
+  const MAX_GLAZE_PHOTOS = 4;
+  const glazeIds = (g) => (Array.isArray(g.photoIds) && g.photoIds.length ? g.photoIds : g.photoId ? [g.photoId] : []);
   // Glaze photos show in chips and the picker everywhere, so fetch them in the background (free once cached)
   let prefetched = "";
   function prefetchGlazePhotos() {
@@ -1302,8 +1326,8 @@ import {
       .filter((g) => !fx || (fx === "yes" ? !!g.runner : !g.runner))
       .filter((g) => { if (!q) return true; const t = [g.code, g.code && g.code.replace(/[\s.-]/g, ""), g.name, g.brand, g.color, g.notes, g.description, g.where, g.recipe, typeLabel(g.type), ...ownersOf(g)].filter(Boolean).join(" ").toLowerCase(); return q.split(/\s+/).every((w) => t.includes(w)); })
       .sort(glazeSort);
-    const TYPE_PLURAL = { glaze: "Glazes", underglaze: "Underglazes", stain: "Stains", lowfire: "Low-fire glazes", slip: "Slips", clay: "Clay bodies" };
-    const types = SUPPLY_TYPES.filter(([k]) => state.glazes.some((g) => typeOf(g) === k));
+    const TYPE_PLURAL = { glaze: "Midfire (cone 5-6) glazes", underglaze: "Underglazes", engobe: "Engobes", transfer: "Transfers", stain: "Stains", slip: "Slips", clay: "Clay bodies" };
+    const types = allTypes(ft);
     const used = new Map();
     for (const p of state.pieces) for (const id of new Set((p.glazes || []).map((l) => l.glazeId))) used.set(id, (used.get(id) || 0) + 1);
     const sel = (key, all, opts) => `<select data-filter="${key}" aria-label="${esc(all)}"><option value="">${esc(all)}</option>${opts.map(([v, l]) => `<option value="${esc(v)}"${state[key] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
@@ -1314,7 +1338,7 @@ import {
         </div>
         <div class="filters">
           ${owners.length > 1 ? sel("filterOwner", "Everyone's", owners.map((o) => [o, o === STUDIO ? "Studio" : o + "'s"])) : ""}
-          ${types.length > 1 || ft ? sel("filterType", "All kinds", types.map(([k, label]) => [k, TYPE_PLURAL[k] || label])) : ""}
+          ${sel("filterType", "All kinds", types.map(([k, label]) => [k, TYPE_PLURAL[k] || label]))}
           ${sel("filterRating", "Any rating", RATINGS)}
           ${sel("filterRuns", "Runs or not", [["yes", "Runners only"], ["no", "Doesn't run"]])}
         </div>
@@ -2033,13 +2057,13 @@ import {
 
   function glazeView(g) {
     if (!g) return;
-    const clay = isClay(g), usedOn = (clay ? piecesWithClay(g.name) : piecesWithGlaze(g.id)).sort(pieceSort);
+    const clay = isClay(g), usedOn = (clay ? piecesWithClay(g.name) : piecesWithGlaze(g.id)).sort(pieceSort), gids = glazeIds(g);
     const chips = [typeOf(g) === "glaze" ? "" : `<span class="chip">${esc(typeLabel(g.type))}</span>`, g.rating ? `<span class="chip ${g.rating}">${esc(ratingLabel(g.rating))}</span>` : "",
       g.runner ? `<span class="chip no">Runs</span>` : ""].join("");
     openSheet(`
       <div class="vhead"><h3>${g.code ? `<span class="code">${esc(g.code)}</span> ` : ""}${esc(g.name)}</h3>
         ${chips.trim() ? `<div class="chips">${chips}</div>` : ""}</div>
-      ${g.photoId ? `<div class="vphotos one"><button type="button" data-vph="0" aria-label="See the photo bigger"><img data-pid="${esc(g.photoId)}" alt=""></button></div>` : ""}
+      ${gids.length ? `<div class="vphotos${gids.length === 1 ? " one" : ""}">${gids.map((id, i) => `<button type="button" data-vph="${i}" aria-label="See photo ${i + 1} bigger"><img data-pid="${esc(id)}" alt=""></button>`).join("")}</div>` : ""}
       ${vSect("Who has it", `<p class="vtext">${esc(ownersOf(g).join(", "))}</p>`)}
       ${vSect("Buying", vList(vRow("Made by", g.brand) + vRow("Size", g.size) + (canEdit() ? vRow("Price", g.price ? `$${g.price}` : "") : "") + vRow("Where to buy", g.where)))}
       ${vSect(clay ? "Firing" : "Color and firing", vList(vRow("Color", g.color) + vRow("Fire temp", g.cone) + vRow("Bisque", g.bisque) + vRow("Clay it works on", g.clayType)
@@ -2053,7 +2077,7 @@ import {
       el.classList.add("view");
       wireView(el, () => glazeSheet(g));
       el.querySelectorAll("img[data-pid]").forEach(async (img) => { const src = await loadPhoto(img.dataset.pid); if (src) img.src = src; });
-      const ph = el.querySelector("[data-vph]"); if (ph) ph.addEventListener("click", async () => viewPhotos([await loadPhoto(g.photoId)], 0, g.name));
+      el.querySelectorAll("[data-vph]").forEach((b) => b.addEventListener("click", async () => viewPhotos(await Promise.all(gids.map(loadPhoto)), Number(b.dataset.vph), g.name)));
     }, { big: true });
   }
 
@@ -2184,9 +2208,22 @@ import {
 
       // Glaze lines: numbered in order; a button with the glaze's photo opens the glaze list
       const linesBox = el.querySelector("#p-lines");
-      const methodField = (l) => (l.methodOther || (l.method && !METHODS.includes(l.method))
-        ? `<input data-f="method" value="${esc(l.method)}" placeholder="How it went on" ${TEXT_ATTRS} autocapitalize="sentences" aria-label="How it went on">`
-        : `<select data-f="method" aria-label="How it went on"><option value="">How it went on…</option>${METHODS.map((m) => opt(m, l.method)).join("")}<option value="__other">Other…</option></select>`);
+      // How it went on: one dropdown per way, and a fresh empty one appears once the last is filled.
+      // Saved as one text joined with ", ". Ways typed under "Other…" on any piece are offered again.
+      const methodOpts = () => {
+        const seen = new Set(METHODS.map((x) => x.toLowerCase())), used = [];
+        for (const p of state.pieces) for (const gl of p.glazes || []) for (const m of splitMethods(gl.method)) if (!seen.has(m.toLowerCase())) { seen.add(m.toLowerCase()); used.push(m); }
+        for (const gl of lines) for (const m of gl.ms || []) if (m && !seen.has(m.toLowerCase())) { seen.add(m.toLowerCase()); used.push(m); }
+        return [...METHODS, ...used].sort((a, b) => a.localeCompare(b));
+      };
+      const msOf = (l) => (l.ms || (l.ms = splitMethods(l.method)));
+      const syncMethod = (l) => { l.method = [...msOf(l), l.draft || ""].map((x) => x.trim()).filter(Boolean).join(", "); };
+      const methodField = (l, i) => {
+        const ms = msOf(l), opts = methodOpts();
+        const sel = (j, m) => `<select data-mi="${j}" aria-label="${j ? "Also went on" : "How it went on"}"><option value="">${!m ? (j ? "And… (optional)" : "How it went on…") : "None (take this off)"}</option>${opts.map((o) => opt(o, m)).join("")}<option value="__other">Other…</option></select>`;
+        const box = (j, m) => `<input data-mo="${j}" value="${esc(m)}" placeholder="Type how it went on" ${TEXT_ATTRS} autocapitalize="sentences" aria-label="How it went on">`;
+        return `<div class="mslots">${ms.map((m, j) => (opts.includes(m) ? sel(j, m) : box(j, m))).join("")}${l.typing ? box(ms.length, l.draft || "") : sel(ms.length, "")}</div>`;
+      };
       const showLines = () => {
         linesBox.innerHTML = lines.map((l, i) => {
           const g = glazeById(l.glazeId);
@@ -2205,7 +2242,7 @@ import {
             </div>
             <div class="gline-row">
               <label class="coats"><input data-f="coats" inputmode="decimal" value="${esc(l.coats)}" placeholder="#" aria-label="Number of coats" autocomplete="off"><span aria-hidden="true">coats</span></label>
-              ${methodField(l)}
+              ${methodField(l, i)}
               <input data-f="where" value="${esc(l.where)}" placeholder="Where: inside, bottom 2/3…" ${TEXT_ATTRS} autocapitalize="sentences" aria-label="Where on the piece">
             </div>
             <input data-f="how" value="${esc(l.how)}" placeholder="Other notes, e.g. 4 second dip" ${TEXT_ATTRS} autocapitalize="sentences" aria-label="Other notes on this glaze">
@@ -2225,11 +2262,27 @@ import {
         const row = e.target.closest(".gline"), f = e.target.dataset.f; if (!row || !f || e.target.tagName === "SELECT") return;
         lines[Number(row.dataset.i)][f] = e.target.value;
       });
+      linesBox.addEventListener("input", (e) => {
+        const mo = e.target.dataset.mo; if (mo === undefined) return;
+        const l = lines[Number(e.target.closest(".gline").dataset.i)], ms = msOf(l), j = Number(mo);
+        if (j < ms.length) ms[j] = e.target.value; else l.draft = e.target.value;
+        syncMethod(l);
+      });
       linesBox.addEventListener("change", (e) => {
-        if (e.target.tagName !== "SELECT") return;
-        const i = Number(e.target.closest(".gline").dataset.i), l = lines[i];
-        if (e.target.value === "__other") { l.method = ""; l.methodOther = true; showLines(); linesBox.children[i].querySelector("[data-f=method]").focus(); }
-        else l.method = e.target.value;
+        const mi = e.target.dataset.mi, mo = e.target.dataset.mo; if (mi === undefined && mo === undefined) return;
+        const i = Number(e.target.closest(".gline").dataset.i), l = lines[i], ms = msOf(l), j = Number(mi ?? mo), v = e.target.value.trim();
+        let typeNow = false;
+        if (mi !== undefined) {
+          if (v === "__other") { if (j < ms.length) ms.splice(j, 1); l.typing = true; l.draft = ""; typeNow = true; }
+          else if (!v) { if (j < ms.length) ms.splice(j, 1); }
+          else if (j < ms.length) ms[j] = v; else ms.push(v);
+        } else if (j < ms.length) { if (!v) ms.splice(j, 1); else ms[j] = v; }
+        else { if (v) ms.push(v); l.typing = false; l.draft = ""; }
+        // the same way twice counts once; a typed one that's already listed becomes the listed one
+        const opts = methodOpts(), seen = new Set();
+        l.ms = ms.map((m) => opts.find((o) => o.toLowerCase() === m.trim().toLowerCase()) || m).filter((m) => { const k = m.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+        syncMethod(l); showLines();
+        if (typeNow) linesBox.children[i].querySelector(`[data-mo="${l.ms.length}"]`).focus();
       });
       linesBox.addEventListener("click", (e) => {
         const pk = e.target.closest("[data-pick]"); if (pk) return chooseFor(Number(pk.dataset.pick));
@@ -2601,7 +2654,7 @@ import {
   function glazeSheet(g, { type = "glaze" } = {}) {
     const isNew = !g;
     g = g || { name: "", brand: "", rating: "", notes: "", type };
-    let photo = g.photoId ? { id: g.photoId, src: photoCache.get(g.photoId) || "" } : null;
+    let photos = glazeIds(g).map((id) => ({ id, src: photoCache.get(id) || "" }));
     const clay = isClay(g);
     // Who has this glaze: anyone in People, anyone already named on a piece or glaze, plus whoever's typed in. A new one starts as hers.
     const ownersNow = ownersOf(g);
@@ -2611,16 +2664,18 @@ import {
       <h3>${isNew ? "Add a glaze or supply" : `Edit ${esc(typeLabel(g.type).toLowerCase())}`}</h3>
       <form id="gform" novalidate>
         <div class="fgrid">
-          <div class="full photo-one">
-            <div id="g-photo-box"></div>
-            <p class="hint">A test tile, a swatch or the jar.</p>
-            <input class="vh" type="file" id="g-file" accept="image/*" tabindex="-1" aria-hidden="true">
+          <div class="full">
+            <div class="sect-label">Photos</div>
+            <div class="photos" id="g-photos"></div>
+            <p class="hint" id="g-photo-hint">Up to ${MAX_GLAZE_PHOTOS}: a test tile, a swatch, the jar. The first one shows on the card.</p>
+            <input class="vh" type="file" id="g-file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
           </div>
           <label class="f">Name<input id="g-title" required value="${esc(g.name)}" placeholder="e.g. Floating Blue" ${TEXT_ATTRS} autocapitalize="words"></label>
           <label class="f">Code<input id="g-code" value="${esc(g.code || "")}" placeholder="e.g. PC-46" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters"></label>
           <div class="f full"><span>Who has it</span>${pillSet("g-owners", ownerList, ownersNow, { label: "Who has it" })}
             <span class="hint" style="font-weight:400">Studio is the main studio. To list someone else here, tick “Glaze owner” for them in People.</span></div>
-          <label class="f">Kind<select id="g-type">${SUPPLY_TYPES.map(([k, l]) => `<option value="${k}"${k === typeOf(g) ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="f">Kind<select id="g-type" data-choice="g-type-other">${allTypes(typeOf(g)).map(([k, l]) => `<option value="${esc(k)}"${k === typeOf(g) ? " selected" : ""}>${esc(l)}</option>`).join("")}<option value="__other">Other…</option></select>
+            <input id="g-type-other" hidden placeholder="e.g. Luster, Wax resist" ${TEXT_ATTRS} autocapitalize="sentences" aria-label="Type the kind"></label>
           <div class="f full"><span>Rating</span>${pillSet("g-rating", RATINGS, [g.rating || ""], { single: true, label: "Rating" })}</div>
         </div>
         <div class="sects">
@@ -2650,8 +2705,37 @@ import {
         ${isNew ? "" : `<button class="btn danger" id="g-del" type="button">Delete</button>`}
         <div class="right"><button class="btn ghost" type="button" id="g-cancel">Cancel</button><button class="btn" type="submit" form="gform">${isNew ? "Add" : "Save"}</button></div>
       </div>`, (el) => {
-      onePhoto(el.querySelector("#g-photo-box"), () => photo, (v) => { photo = v; },
-        { label: "photo", fileInput: el.querySelector("#g-file"), caption: () => el.querySelector("#g-title").value.trim() });
+      const box = el.querySelector("#g-photos");
+      const showPhotos = () => {
+        box.innerHTML = photos.map((ph, i) => photoTile(ph, i, { cover: i === 0 && photos.length > 1, count: photos.length })).join("")
+          + (photos.length < MAX_GLAZE_PHOTOS ? `<button type="button" class="ph-add" id="g-photo-add"><b>+</b>${photos.length ? "Add photo" : "Add photos"}</button>` : "");
+      };
+      showPhotos();
+      photos.forEach((ph) => { if (!ph.src) loadPhoto(ph.id).then((src) => { if (src) { ph.src = src; if (box.isConnected) showPhotos(); } }); });
+      box.addEventListener("click", async (e) => {
+        if (e.target.closest("#g-photo-add")) return el.querySelector("#g-file").click();
+        const b = e.target.closest("[data-ph-view],[data-ph-rm],[data-ph-rot],[data-ph-cover],[data-ph-move]"); if (!b) return;
+        const { phView, phRm, phRot, phCover, phMove, dir } = b.dataset;
+        if (phMove !== undefined) { const k = Number(phMove), to = k + Number(dir); [photos[k], photos[to]] = [photos[to], photos[k]]; return showPhotos(); }
+        if (phView !== undefined) return viewPhotos(photos.map((x) => x.src), Number(phView), el.querySelector("#g-title").value.trim());
+        if (phRm !== undefined) { photos.splice(Number(phRm), 1); return showPhotos(); }
+        if (phCover !== undefined) { photos.unshift(photos.splice(Number(phCover), 1)[0]); showPhotos(); return toast("That photo now shows first"); }
+        const ph = photos[Number(phRot)]; b.disabled = true;
+        try { ph.src = await rotatePhoto(ph.src); ph.id = ""; } catch (ex) { console.error(ex); toast("Couldn't turn that photo.", "err"); }
+        showPhotos();
+      });
+      el.querySelector("#g-file").addEventListener("change", async (e) => {
+        const files = [...(e.target.files || [])]; e.target.value = "";
+        const room = MAX_GLAZE_PHOTOS - photos.length;
+        if (files.length > room) toast(`Up to ${MAX_GLAZE_PHOTOS} photos each; added the first ${room}.`, "warn");
+        const add = el.querySelector("#g-photo-add"); if (add) { add.disabled = true; add.lastChild.textContent = "Loading…"; }
+        const take = files.slice(0, room);
+        for (const [n, f] of take.entries()) {
+          try { const src = await addPhoto(f, take.length > 1 ? `Photo ${n + 1} of ${take.length}` : "Crop the photo"); if (src) photos.push({ id: "", src }); }
+          catch (ex) { console.error(ex); toast("Couldn't open that photo. Try a JPG or PNG.", "err"); }
+        }
+        showPhotos();
+      });
       const kind = el.querySelector("#g-type");
       const showKind = () => {
         el.querySelectorAll("[data-only-clay]").forEach((x) => (x.hidden = kind.value !== "clay"));
@@ -2673,8 +2757,9 @@ import {
         if (clash) { el.querySelector(code ? "#g-title" : "#g-code").focus(); toast(code ? `There's already a ${gLabel(clash)}.` : `There's already one called ${clash.name}. Give this one its code to tell them apart.`, "warn"); return; }
         const twin = code && state.glazes.find((x) => x.id !== g.id && x.code && sameCode(x.code, code));
         if (twin && !confirm(`${twin.code} is already used for ${twin.name}. Save anyway?`)) { el.querySelector("#g-code").focus(); return; }
-        if (photo && !photo.src && !photo.id) { toast("The photo is still loading. Try again in a moment.", "warn"); return; }
-        const type = kind.value;
+        if (photos.some((ph) => !ph.src && !ph.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
+        const type = kind.value === "__other" ? typeKey(v("g-type-other")) : kind.value;
+        if (!type) { el.querySelector("#g-type-other").focus(); toast("Type what kind it is.", "warn"); return; }
         const data = {
           code,           name, type, brand: v("g-brand"), size: v("g-size"), price: v("g-price").replace(/^\$/, ""), where: v("g-where"),
           color: v("g-color"), cone: v("g-cone"), bisque: v("g-bisque"),
@@ -2683,18 +2768,19 @@ import {
           rating: readPills(el, "g-rating")[0] || "", description: v("g-desc"), recipe: v("g-recipe"), notes: v("g-notes"),
           createdAt: g.createdAt || Date.now(),
         };
-        if (photo) data.photoId = photo.id || storePhoto(photo.src);
+        data.photoIds = photos.map((ph) => ph.id || storePhoto(ph.src));
+        if (data.photoIds.length) data.photoId = data.photoIds[0];
         if (g.example) data.example = true;
         const ok = await api.save("glazes", g.id || uid(), data);
         if (ok) {
-          if (g.photoId && g.photoId !== data.photoId) dropPhoto(g.photoId); // replaced, rotated or removed
+          glazeIds(g).filter((id) => !data.photoIds.includes(id)).forEach(dropPhoto); // removed or rotated
           // Pieces name their clay, so a renamed clay body carries over to them
           if (!isNew && clay && g.name && g.name !== name) for (const p of piecesWithClay(g.name)) { const { id, ...rest } = p; api.save("pieces", id, { ...rest, clay: name }); }
           closeSheet(); toast(isNew ? `${typeLabel(type)} added` : "Saved", "ok");
         }
       });
       if (!isNew) armDelete(el.querySelector("#g-del"), "Delete", async () => {
-        if (await api.remove("glazes", g.id)) { dropPhoto(g.photoId); closeSheet(); toast(usedOn.length ? "Deleted. Pieces that used it keep its name." : "Deleted", "ok"); }
+        if (await api.remove("glazes", g.id)) { glazeIds(g).forEach(dropPhoto); closeSheet(); toast(usedOn.length ? "Deleted. Pieces that used it keep its name." : "Deleted", "ok"); }
       });
     }, { big: true, ro: !canEdit() });
   }
@@ -2702,7 +2788,7 @@ import {
   async function clearExamples() {
     const btn = document.getElementById("clear-ex"); if (btn) btn.disabled = true;
     for (const p of state.pieces.filter((x) => x.example)) { await api.remove("pieces", p.id); pieceIds(p).forEach(dropPhoto); }
-    for (const g of state.glazes.filter((x) => x.example)) { await api.remove("glazes", g.id); dropPhoto(g.photoId); }
+    for (const g of state.glazes.filter((x) => x.example)) { await api.remove("glazes", g.id); glazeIds(g).forEach(dropPhoto); }
     for (const it of state.ideas.filter((x) => x.example)) { await api.remove("ideas", it.id); ideaIds(it).forEach(dropPhoto); }
     for (const sh of state.shows.filter((x) => x.example)) await api.removeMine("shows", sh.id);
     toast("Examples removed", "ok");
@@ -2768,7 +2854,7 @@ import {
       const typeTxt = get("type").toLowerCase();
       const ratingTxt = get("rating").toLowerCase();
       const rec = {
-        code: get("code"), name, type: (SUPPLY_TYPES.find(([k, l]) => k === typeTxt || l.toLowerCase() === typeTxt) || ["glaze"])[0],
+        code: get("code"), name, type: typeKey(get("type")) || "glaze",
         brand: get("brand"), color: get("color"), size: get("size"), price: get("price").replace(/^\$/, ""), where: get("where"),
         cone: get("cone"), bisque: get("bisque"), clayType: get("clayType"), runner: /^(y|yes|true|x)$/i.test(get("runner")), shrinkage: get("shrinkage"),
         rating: (RATINGS.find(([k, l]) => k === ratingTxt || l.toLowerCase() === ratingTxt) || [""])[0],
@@ -2845,7 +2931,7 @@ import {
       <ul class="hint" style="margin:0 0 14px;padding-left:18px;display:grid;gap:4px">
         <li>Only <b>Name</b> is needed. Leave anything else blank.</li>
         <li><b>Owners</b>: who has it, separated by commas. Blank means Studio.</li>
-        <li><b>Kind</b>: Glaze, Underglaze, Clay body… Blank means Glaze.</li>
+        <li><b>Kind</b>: Midfire (cone 5-6) glaze, Underglaze, Engobe, Clay body, or anything else. Blank means Midfire glaze.</li>
         <li><b>Runner</b>: Yes if it runs.</li>
         <li>Glazes already here (same code or name): you choose to fill in only their blanks, or update them from the file. Nothing gets erased.</li>
       </ul>
@@ -2920,7 +3006,7 @@ import {
     const zp = t.closest("[data-zoom-piece]");
     if (zp) { const p = pieceById(zp.dataset.zoomPiece); if (p) viewPhotos(await Promise.all(piecePhotoIds(p).map(loadPhoto)), Number(zp.dataset.i || 0), p.name); return; }
     const zg = t.closest("[data-zoom-glaze]");
-    if (zg) { const g = glazeById(zg.dataset.zoomGlaze); if (g) viewPhotos([await loadPhoto(g.photoId)], 0, g.name); return; }
+    if (zg) { const g = glazeById(zg.dataset.zoomGlaze); if (g) viewPhotos(await Promise.all(glazeIds(g).map(loadPhoto)), 0, g.name); return; }
     const gp = t.closest("[data-glaze-pieces]");
     if (gp) { Object.assign(state, { filterGlaze: gp.dataset.glazePieces, search: "", filterForm: "", filterTag: "", filterStatus: "", tab: "pieces" }); render(); window.scrollTo(0, 0); return; }
     const cp = t.closest("[data-clay-pieces]");
