@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-03T00:31:53Z">
+<meta name="app-build" content="2026-12-03T01:29:00Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -1928,6 +1928,10 @@ import {
     for (const p of state.pieces) { const v = (p[key] || "").trim(); if (v && !seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); extra.push(v); } }
     return [...list, ...extra.sort((a, b) => a.localeCompare(b))];
   };
+  const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+  // A typed form is saved like the listed ones: first letter a capital ("Canister with lid"), and one already in the list
+  // typed with other capitals ("mug") is saved as the listed one
+  const tidyForm = (f) => capFirst(withUsed(FORMS, "form").find((x) => x.toLowerCase() === f.toLowerCase()) || f);
   const readChoice = (el, id) => { const v = el.querySelector("#" + id).value; return v === "__other" ? el.querySelector(`#${id}-other`).value.trim() : v; };
   // Buttons to tap on and off. opts: strings, or [value, label]. single: only one can be on (tap again to clear).
   function pillSet(id, opts, chosen, { single = false, label = "" } = {}) {
@@ -2112,6 +2116,7 @@ import {
           </div>
           <label class="f full${p.name ? "" : " need"}" id="p-title-f"><span>Piece <b class="req">Required</b></span><input id="p-title" required value="${esc(p.name)}" placeholder="e.g. Blue serving bowl" ${TEXT_ATTRS} autocapitalize="sentences"></label>
           <label class="f full${p.form ? "" : " need"}" id="p-form-f"><span>Form <b class="req">Required</b></span>${choice("p-form", withUsed(FORMS, "form"), p.form || "", "e.g. Butter dish", "Choose a form…")}</label>
+          ${canEdit() ? `<div class="full" id="p-form-fix" hidden></div>` : ""}
         </div>
         <div class="sects">
           ${sect("about", "About the piece", `
@@ -2307,6 +2312,50 @@ import {
       const formNeed = () => el.querySelector("#p-form-f").classList.toggle("need", !readChoice(el, "p-form"));
       el.querySelector("#p-form").addEventListener("change", formNeed);
       el.querySelector("#p-form-other").addEventListener("input", formNeed);
+      // Full access can fix a typed form with a spelling mistake: it changes on every piece that has it, student pieces too
+      const fixBox = el.querySelector("#p-form-fix");
+      const formUses = (f) => state.pieces.filter((x) => (x.form || "").trim() === f);
+      const showFix = () => {
+        if (!fixBox) return;
+        const f = readChoice(el, "p-form"), n = f && !FORMS.includes(f) ? formUses(f).length : 0;
+        fixBox.hidden = !n;
+        fixBox.innerHTML = n ? `<button type="button" class="linkbtn" id="p-fix-open" style="padding:0">Fix the spelling or capitals of “${esc(f)}”</button>` : "";
+      };
+      if (fixBox) {
+        el.querySelector("#p-form").addEventListener("change", showFix);
+        el.querySelector("#p-form-other").addEventListener("input", showFix);
+        showFix();
+        fixBox.addEventListener("click", (e) => {
+          const old = readChoice(el, "p-form");
+          if (e.target.closest("#p-fix-no")) return showFix();
+          if (e.target.closest("#p-fix-open")) {
+            const n = formUses(old).length;
+            fixBox.innerHTML = `<label class="f">Correct spelling<input id="p-fix-to" value="${esc(capFirst(old))}"${TEXT_ATTRS} autocapitalize="sentences"></label>
+              <p class="hint" style="margin:6px 0 8px">Changes “${esc(old)}” on ${n === 1 ? "the 1 piece that has it" : `all ${n} pieces that have it`}.</p>
+              <div style="display:flex;gap:8px"><button type="button" class="btn small" id="p-fix-go">Fix it</button><button type="button" class="btn ghost small" id="p-fix-no">Cancel</button></div>`;
+            const box = fixBox.querySelector("#p-fix-to");
+            box.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); fixBox.querySelector("#p-fix-go").click(); } }); // not the piece's Save
+            box.focus(); box.select();
+            return;
+          }
+          if (!e.target.closest("#p-fix-go")) return;
+          let nu = fixBox.querySelector("#p-fix-to").value.trim();
+          // Typed a form that's already in the list (any capitals): use that spelling, so the two become one
+          nu = capFirst(withUsed(FORMS, "form").find((x) => x !== old && x.toLowerCase() === nu.toLowerCase()) || nu);
+          if (!nu || nu === old) return showFix();
+          const hit = formUses(old);
+          if (!fs) hit.forEach(({ id, ...d }) => api.save("pieces", id, { ...d, form: nu }));
+          else { const b = writeBatch(fs); hit.forEach((x) => b.update(ref("pieces", x.id), { form: nu })); write(() => b.commit()); }
+          // This popup picks the fixed spelling too
+          const sel = el.querySelector("#p-form"), other = el.querySelector("#p-form-other");
+          [...sel.options].filter((o) => o.value === old).forEach((o) => o.remove());
+          if (![...sel.options].some((o) => o.value === nu)) sel.add(new Option(nu, nu), sel.querySelector('option[value="__other"]'));
+          sel.value = nu; other.value = ""; other.hidden = true;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+          if (state.filterForm === old) state.filterForm = nu;
+          toast(`Changed to “${nu}” on ${hit.length === 1 ? "1 piece" : `${hit.length} pieces`}`, "ok");
+        });
+      }
       el.querySelector("#p-title").addEventListener("input", (e) => el.querySelector("#p-title-f").classList.toggle("need", !e.target.value.trim()));
       el.querySelector("#pform").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -2346,7 +2395,7 @@ import {
         const bottomPhotoId = bottom ? bottom.id || storePhoto(bottom.src) : "";
         const data = {
           name, artist: mine ? myName() || p.artist || "" : readChoice(el, "p-artist"), date: v("p-st-finished"), stages,
-          form: readChoice(el, "p-form"), size: readPills(el, "p-size")[0] || "", techniques: readPills(el, "p-tech"), slab: v("p-slab"), tags: readPills(el, "p-tags"),
+          form: tidyForm(readChoice(el, "p-form")), size: readPills(el, "p-size")[0] || "", techniques: readPills(el, "p-tech"), slab: v("p-slab"), tags: readPills(el, "p-tags"),
           clay, clayKind: readPills(el, "p-clay-kind")[0] || "", clayGrams: v("p-grams"), weight: v("p-weight"), dimBefore: v("p-dim-before"), dimAfter: v("p-dim-after"), volumeOz: v("p-volume"),
           glazes: out, layering: readChoice(el, "p-layering"), glazeNotes: v("p-gnotes"), decor: readPills(el, "p-decor"), decorTech: v("p-dtech"), tools: v("p-tools"),
           firing: readChoice(el, "p-firing"), bisqueTemp: v("p-bisque"), fireTemp: v("p-gfire"),
