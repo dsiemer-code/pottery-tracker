@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-03T01:29:00Z">
+<meta name="app-build" content="2026-12-03T01:43:17Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -1255,10 +1255,17 @@ import {
     ].filter(Boolean).join(" ").toLowerCase();
   }
 
+  // A filter set to something that's gone (a form whose spelling was fixed, a renamed person, possibly on another
+  // device) would show nothing with no way back, since its dropdown no longer lists it: drop back to showing all
+  const dropStale = (key, values) => { if (state[key] && !values.includes(state[key])) state[key] = ""; };
+
   function piecesHTML(students = false) {
     const q = state.search.trim().toLowerCase(), fg = glazeById(state.filterGlaze);
-    const { filterForm: ff, filterTag: ft, filterStatus: fs_, filterArtist: fa } = state;
     const all = state.pieces.filter((p) => !!p.student === students);
+    const forms = [...new Set([...FORMS.filter((f) => all.some((p) => p.form === f)), ...all.map((p) => p.form).filter(Boolean)])];
+    const artists = [...new Set(all.map((p) => (p.artist || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (all.length) { dropStale("filterForm", forms); dropStale("filterArtist", artists); }
+    const { filterForm: ff, filterTag: ft, filterStatus: fs_, filterArtist: fa } = state;
     const list = all
       .filter((p) => !fg || (p.glazes || []).some((l) => l.glazeId === fg.id))
       .filter((p) => !ff || (p.form || "") === ff)
@@ -1267,8 +1274,6 @@ import {
       .filter((p) => !fs_ || (fs_ === "finished") === !!p.date)
       .filter((p) => { if (!q) return true; const t = pieceText(p); return q.split(/\s+/).every((w) => t.includes(w)); })
       .sort(pieceSort);
-    const forms = [...new Set([...FORMS.filter((f) => all.some((p) => p.form === f)), ...all.map((p) => p.form).filter(Boolean)])];
-    const artists = [...new Set(all.map((p) => (p.artist || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const filtered = !!(fg || q || ff || ft || fs_ || fa);
     const sel = (key, all, opts) => `<select data-filter="${key}" aria-label="${esc(all)}"><option value="">${esc(all)}</option>${opts.map(([v, l]) => `<option value="${esc(v)}"${state[key] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     return `
@@ -1317,8 +1322,10 @@ import {
   }
 
   function glazesHTML() {
-    const q = state.gsearch.trim().toLowerCase(), fr = state.filterRating, ft = state.filterType, fo = state.filterOwner, fx = state.filterRuns;
     const owners = [...new Set(state.glazes.flatMap(ownersOf))].sort(ownerSort);
+    if (owners.length > 1) dropStale("filterOwner", owners);
+    // Only one owner: the Everyone's dropdown is hidden, so its filter is ignored (and kept for when there are more)
+    const q = state.gsearch.trim().toLowerCase(), fr = state.filterRating, ft = state.filterType, fo = owners.length > 1 ? state.filterOwner : "", fx = state.filterRuns;
     const list = state.glazes
       .filter((g) => !ft || typeOf(g) === ft)
       .filter((g) => !fo || ownersOf(g).includes(fo))
