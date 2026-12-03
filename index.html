@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-01T17:05:49Z">
+<meta name="app-build" content="2026-12-03T00:31:53Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -2159,6 +2159,7 @@ import {
       </form>
       <div class="actions">
         ${isNew ? "" : `<button class="btn danger" id="p-del" type="button">Delete</button>`}
+        ${isNew || !canEdit() ? "" : `<button class="btn ghost" id="p-move" type="button">${p.student ? "Move to Pieces" : "Move to Student pieces"}</button>`}
         <div class="right"><button class="btn ghost" type="button" id="p-cancel">Cancel</button><button class="btn" type="submit" form="pform" id="p-save">${isNew ? "Add piece" : "Save"}</button></div>
       </div>`, (el) => {
       const box = el.querySelector("#p-photos");
@@ -2299,12 +2300,17 @@ import {
       wireForm(el);
 
       el.querySelector("#p-cancel").addEventListener("click", closeSheet);
+      // Full access can move a piece between Pieces and Student pieces. It saves the popup as it is, on the other tab.
+      let moveTo = null;
+      const mv = el.querySelector("#p-move");
+      if (mv) mv.addEventListener("click", () => { moveTo = !p.student; el.querySelector("#pform").requestSubmit(); });
       const formNeed = () => el.querySelector("#p-form-f").classList.toggle("need", !readChoice(el, "p-form"));
       el.querySelector("#p-form").addEventListener("change", formNeed);
       el.querySelector("#p-form-other").addEventListener("input", formNeed);
       el.querySelector("#p-title").addEventListener("input", (e) => el.querySelector("#p-title-f").classList.toggle("need", !e.target.value.trim()));
       el.querySelector("#pform").addEventListener("submit", async (e) => {
         e.preventDefault();
+        const moving = moveTo !== null; moveTo = null;
         const name = el.querySelector("#p-title").value.trim();
         if (!name) { el.querySelector("#p-title-f").classList.add("need"); el.querySelector("#p-title").focus(); toast("Give the piece a name.", "warn"); return; }
         if (!readChoice(el, "p-form")) {
@@ -2349,12 +2355,17 @@ import {
           createdAt: p.createdAt || Date.now(),
         };
         if (p.example) data.example = true;
-        if (p.student) { data.student = true; data.by = p.by || myUid(); }
+        if (moving ? !p.student : p.student) {
+          data.student = true;
+          // Moved in: if the artist is a student on People, it becomes theirs so they can change it
+          const maker = moving && state.members.find((m) => roleOf(m) === "student" && personName(m) === data.artist);
+          data.by = (maker && maker.id) || p.by || myUid();
+        }
         const ok = await api.save("pieces", p.id || uid(), data);
         if (ok) {
           const keep = [...photoIds, bottomPhotoId];
           piecePhotoIds(p).filter((id) => !keep.includes(id)).forEach(dropPhoto); // removed or rotated
-          closeSheet(); toast(isNew ? "Piece added" : "Saved", "ok");
+          closeSheet(); toast(moving ? (data.student ? "Moved to Student pieces" : "Moved to Pieces") : isNew ? "Piece added" : "Saved", "ok");
         }
       });
       if (!isNew) armDelete(el.querySelector("#p-del"), "Delete", async () => {
