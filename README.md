@@ -72,6 +72,8 @@ Search finds pieces by any word: name, form, glaze name or color, how it went on
 
 Glazes are picked for a piece from a list with their photos. A glaze that isn't in the list yet can be typed in the list's search box; it's added when the piece is saved. **+ New clay…** on a piece adds a clay body the same way.
 
+**My shows** is a private tab for full access people with **Shows** ticked in People: shows they are thinking about or doing, with dates, place, costs, applying and setup. Each show can have up to 10 **photos of my booth**, to remember how it was set up. Only that person (and the admin) can see their shows and booth photos.
+
 **People** (top right, full access only) is where she gives people logins: name, email, a starting password, and **Full access** or **Student (view only)**. **Copy sign-in details** copies the link, email and password to paste into a text. She can switch someone between full access and student, or remove them (they can't see anything after that; their login stays in Firebase, where it can be deleted under Authentication → Users). Someone who already has a login but isn't on the list (for example, made on the Firebase website) sees "Almost there" when they sign in and shows up under **Waiting to get in**, with a red number on People.
 
 **Students** see the same pieces and supplies, with everything locked: no Add button, no Save, no photo changes.
@@ -87,6 +89,8 @@ studio/shared/settings/studio older clay body list (clay bodies are now supplies
 studio/shared/settings/setup  marks that the first person has been set up
 studio/shared/members/{id}    the People list: email, name, full or student
 studio/shared/requests/{id}   people who signed in and are waiting to be let in
+users/{uid}/shows/{id}        one person's private shows
+users/{uid}/photos/{id}       their booth photos, private like the shows
 ```
 
 **Photos** are shrunk to about 900 px and kept in Firestore in their own records, so they need no paid Firebase Storage plan and work offline. Loading the app reads only the pieces and glazes; each photo is downloaded once per device when it's first shown, then read from the device's copy. A photo is never changed once saved (a rotated photo is saved as a new one), which is what makes that copy safe to reuse.
