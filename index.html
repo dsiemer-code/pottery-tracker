@@ -366,6 +366,8 @@ select.sel-native { display: none; }
 .toast.err { background: #C0392B; }
 .toast .ti { flex: none; width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.95); display: grid; place-items: center; font-size: 1.05rem; font-weight: 800; }
 .toast.ok .ti { color: #2E8B57; } .toast.warn .ti { color: #B8650F; } .toast.err .ti { color: #C0392B; }
+/* With the keyboard up on iPhone the bottom of the screen is behind it, so messages show at the top of what's visible */
+.kb-open .toast { bottom: auto; top: calc(var(--kb-top, 0px) + 12px + env(safe-area-inset-top, 0px)); }
 @media (prefers-reduced-motion: no-preference) {
   .toast:not([hidden]) { animation: toastIn .28s cubic-bezier(.2,1.4,.4,1); }
   @keyframes toastIn { from { transform: translateX(-50%) translateY(16px) scale(.9); opacity: 0; } }
@@ -2884,8 +2886,14 @@ import {
         if (!name) { el.querySelector("#g-title").focus(); toast("Give it a name.", "warn"); return; }
         const code = v("g-code");
         const clash = state.glazes.find((x) => x.id !== g.id && (x.name || "").trim().toLowerCase() === name.toLowerCase() && (!code || !x.code || sameCode(x.code, code)));
-        if (clash) { el.querySelector(code ? "#g-title" : "#g-code").focus(); toast(code ? `There's already a ${gLabel(clash)}.` : `There's already one called ${clash.name}. Give this one its code to tell them apart.`, "warn"); return; }
-        const twin = code && state.glazes.find((x) => x.id !== g.id && x.code && sameCode(x.code, code));
+        // Adding one that's already listed (often a name-only glaze made when it was typed on a piece): offer to fill that one in
+        // instead, so pieces that use it keep pointing at it and there's no second copy.
+        let into = null;
+        if (clash && isNew && code) {
+          if (confirm(`${clash.name} is already in Glazes${clash.code ? ` as ${gLabel(clash)}` : " (without a code)"}. Add what you've typed here to that one?`)) into = clash;
+          else { el.querySelector("#g-title").focus(); toast(`Not added: there's already a ${gLabel(clash)}.`, "warn"); return; }
+        } else if (clash) { el.querySelector(code ? "#g-title" : "#g-code").focus(); toast(code ? `There's already a ${gLabel(clash)}.` : `There's already one called ${clash.name}. Give this one its code to tell them apart.`, "warn"); return; }
+        const twin = code && state.glazes.find((x) => x.id !== g.id && x !== into && x.code && sameCode(x.code, code));
         if (twin && !confirm(`${twin.code} is already used for ${twin.name}. Save anyway?`)) { el.querySelector("#g-code").focus(); return; }
         if (photos.some((ph) => !ph.src && !ph.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
         const type = kind.value === "__other" ? typeKey(v("g-type-other")) : kind.value;
@@ -2901,12 +2909,25 @@ import {
         data.photoIds = photos.map((ph) => ph.id || storePhoto(ph.src));
         if (data.photoIds.length) data.photoId = data.photoIds[0];
         if (g.example) data.example = true;
-        const ok = await api.save("glazes", g.id || uid(), data);
+        let saveId = g.id || uid(), out = data;
+        if (into) {
+          // Fill in the one already listed: what was typed here wins, blanks keep what it had, owners and photos are added to its own
+          const { id, ...old } = into;
+          out = { ...old };
+          for (const [k, val] of Object.entries(data)) if (val !== "" && val !== false && !(Array.isArray(val) && !val.length)) out[k] = val;
+          out.name = into.name; out.createdAt = into.createdAt || data.createdAt;
+          out.owners = (into.owners || []).length ? [...new Set([...into.owners, ...data.owners])] : data.owners;
+          const all = [...glazeIds(into), ...data.photoIds];
+          out.photoIds = all.slice(0, MAX_GLAZE_PHOTOS); all.slice(MAX_GLAZE_PHOTOS).forEach(dropPhoto);
+          if (out.photoIds.length) out.photoId = out.photoIds[0];
+          saveId = id;
+        }
+        const ok = await api.save("glazes", saveId, out);
         if (ok) {
           glazeIds(g).filter((id) => !data.photoIds.includes(id)).forEach(dropPhoto); // removed or rotated
           // Pieces name their clay, so a renamed clay body carries over to them
           if (!isNew && clay && g.name && g.name !== name) for (const p of piecesWithClay(g.name)) { const { id, ...rest } = p; api.save("pieces", id, { ...rest, clay: name }); }
-          closeSheet(); toast(isNew ? `${typeLabel(type)} added` : "Saved", "ok");
+          closeSheet(); toast(into ? `Added to ${gLabel(out)}` : isNew ? `${typeLabel(type)} added` : "Saved", "ok");
         }
       });
       if (!isNew) armDelete(el.querySelector("#g-del"), "Delete", async () => {
