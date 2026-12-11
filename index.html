@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-11T02:14:33Z">
+<meta name="app-build" content="2026-12-11T20:22:33Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -1262,7 +1262,9 @@ import {
   }
   const notJustStudio = (g) => { const o = ownersOf(g); return o.length > 1 || o[0] !== STUDIO; };
   const gLabel = (g) => [(g.code || "").trim(), g.name].filter(Boolean).join(" ");
-  const sameCode = (a, b) => a.replace(/[\s.-]/g, "").toLowerCase() === b.replace(/[\s.-]/g, "").toLowerCase();
+  // Codes match however they're written: SC-6, SC 6, SC06 and SC006 (as on the bottle) are the same glaze
+  const codeKey = (c) => String(c || "").toLowerCase().replace(/[\s._-]/g, "").replace(/\d+/g, (n) => n.replace(/^0+(?=\d)/, ""));
+  const sameCode = (a, b) => codeKey(a) === codeKey(b);
   const lineName = (l) => { const g = glazeById(l.glazeId); return g ? g.name : l.name || "Glaze"; };
   const lineLabel = (l) => { const g = glazeById(l.glazeId); return g ? gLabel(g) : l.name || "Glaze"; };
   const lineText = (l) => [lineLabel(l), l.coats ? `× ${l.coats}` : "", l.method, l.where, l.how ? `(${l.how})` : ""].filter(Boolean).join(" ");
@@ -1341,6 +1343,20 @@ import {
     if (caret !== null) { const q = document.getElementById(active); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
     v.dataset.tab = state.tab;
     if (anchor) { const k = v.querySelector(anchor.sel), c = k && k.closest(".card"); if (c) { const d = c.getBoundingClientRect().top - anchor.top; if (Math.abs(d) > 1) window.scrollBy(0, d); } }
+    followLink();
+  }
+  // A link from a download (…/#piece=ID or #glaze=ID) opens that piece or glaze once everything has loaded
+  var pendingLink = null; // var: render() can run before this line does
+  const readLink = () => { const m = location.hash.match(/^#(piece|glaze)=(.+)$/); if (m) pendingLink = [m[1], decodeURIComponent(m[2])]; };
+  readLink();
+  window.addEventListener("hashchange", () => { readLink(); followLink(); });
+  function followLink() {
+    if (!pendingLink || !(state.loaded.p && state.loaded.g)) return;
+    const [kind, id] = pendingLink; pendingLink = null;
+    history.replaceState(history.state, "", location.pathname + location.search); // so a refresh doesn't open it again
+    const x = kind === "piece" ? pieceById(id) : glazeById(id);
+    if (!x) return toast(`Couldn't find that ${kind}. It may have been deleted.`, "warn");
+    kind === "piece" ? pieceView(x) : glazeView(x);
   }
 
   function banners() {
@@ -1452,7 +1468,7 @@ import {
           ${sel("filterRating", "Any rating", RATINGS)}
           ${sel("filterRuns", "Runs or not", [["yes", "Runners only"], ["no", "Doesn't run"]])}
         </div>
-        <div class="count num">${plural(list.length, ft === "clay" ? "clay body" : "item")}${list.length !== state.glazes.length ? ` of ${state.glazes.length}` : ""}${canEdit() ? `${state.glazes.length ? ` · <button class="linkbtn" data-act="csv-glazes" type="button" style="padding:0">Download backup</button>` : ""} · <button class="linkbtn" data-act="import-glazes" type="button" style="padding:0">Import</button>` : ""}</div>
+        <div class="count num">${plural(list.length, ft === "clay" ? "clay body" : "item")}${list.length !== state.glazes.length ? ` of ${state.glazes.length}` : ""}${canEdit() ? `${state.glazes.length ? ` · <button class="linkbtn" data-act="csv-glazes" type="button" style="padding:0">Download backup</button>` : ""} · <button class="linkbtn" data-act="import-glazes" type="button" style="padding:0">Import</button>${dupGroups().length ? ` · <button class="linkbtn" data-act="merge-glazes" type="button" style="padding:0">Merge duplicates</button>` : ""}` : ""}</div>
       </section>
       ${list.length ? `<div class="cards glz">${list.map((g) => {
         const clay = isClay(g), n = clay ? piecesWithClay(g.name).length : used.get(g.id) || 0, src = glazePhoto(g);
@@ -2995,15 +3011,17 @@ import {
         if (!name) { el.querySelector("#g-title").focus(); toast("Give it a name.", "warn"); return; }
         const code = v("g-code");
         const clash = state.glazes.find((x) => x.id !== g.id && (x.name || "").trim().toLowerCase() === name.toLowerCase() && (!code || !x.code || sameCode(x.code, code)));
-        // Adding one that's already listed (often a name-only glaze made when it was typed on a piece): offer to fill that one in
-        // instead, so pieces that use it keep pointing at it and there's no second copy.
+        const twin = code && state.glazes.find((x) => x.id !== g.id && x.code && sameCode(x.code, code));
+        // Adding one that's already listed, by name or by code (often a name-only glaze made when it was typed on a piece, or the
+        // same code written another way): offer to fill that one in instead, so pieces that use it keep pointing at it and there's no second copy.
         let into = null;
-        if (clash && isNew && code) {
-          if (confirm(`${clash.name} is already in Glazes${clash.code ? ` as ${gLabel(clash)}` : " (without a code)"}. Add what you've typed here to that one?`)) into = clash;
-          else { el.querySelector("#g-title").focus(); toast(`Not added: there's already a ${gLabel(clash)}.`, "warn"); return; }
+        if (isNew && (clash || twin)) {
+          const hit = clash || twin;
+          if (confirm(`${gLabel(hit)} is already in Glazes${hit.code ? "" : " (without a code)"}. Add what you've typed here to that one?`)) into = hit;
+          else if (clash) { el.querySelector("#g-title").focus(); toast(`Not added: there's already a ${gLabel(clash)}.`, "warn"); return; }
+          else if (!confirm(`Add ${name} as a separate one, with the same code as ${gLabel(twin)}?`)) { el.querySelector("#g-code").focus(); return; }
         } else if (clash) { el.querySelector(code ? "#g-title" : "#g-code").focus(); toast(code ? `There's already a ${gLabel(clash)}.` : `There's already one called ${clash.name}. Give this one its code to tell them apart.`, "warn"); return; }
-        const twin = code && state.glazes.find((x) => x.id !== g.id && x !== into && x.code && sameCode(x.code, code));
-        if (twin && !confirm(`${twin.code} is already used for ${twin.name}. Save anyway?`)) { el.querySelector("#g-code").focus(); return; }
+        else if (twin && !confirm(`${twin.code} is already used for ${twin.name}. Save anyway?`)) { el.querySelector("#g-code").focus(); return; }
         if (photos.some((ph) => !ph.src && !ph.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
         const type = kind.value === "__other" ? typeKey(v("g-type-other")) : kind.value;
         if (!type) { el.querySelector("#g-type-other").focus(); toast("Type what kind it is.", "warn"); return; }
@@ -3059,15 +3077,17 @@ import {
     const q = (v) => { const s = String(v ?? ""); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     return rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
   };
+  // A link that opens one piece or glaze in the app. As a HYPERLINK formula, Excel and Google Sheets make it clickable.
+  const linkCell = (kind, id) => `=HYPERLINK("${appLink()}#${kind}=${encodeURIComponent(id)}","Open")`;
   function downloadPieces() {
     const rows = [["Name", "Artist", "Form", "Size", "Status", ...STAGES.map(([, l]) => l), "Technique", "Marked as", "Slab thickness", "Clay body", "New or recycled", "Clay used (g)", "Weight",
       "Size before firing", "Size after firing", "Holds (oz)", "Glazes (in order)", "Layering technique", "Glaze description", "Decorations", "Decorative techniques", "Tools used",
-      "Firing type", "Bisque temp", "Glaze firing temp", "Price low", "Price high", "My comments", "Photos"]];
+      "Firing type", "Bisque temp", "Glaze firing temp", "Price low", "Price high", "My comments", "Photos", "Link"]];
     for (const p of state.pieces.slice().sort(pieceSort)) {
       rows.push([p.name, p.artist, p.form, p.size, (statusOf(p) || [, ""])[1], ...STAGES.map(([k]) => stageDate(p, k)), (p.techniques || []).join("; "), (p.tags || []).map(tagLabel).join("; "), p.slab,
         p.clay, p.clayKind, p.clayGrams, p.weight, p.dimBefore, p.dimAfter, p.volumeOz,
         (p.glazes || []).map((l, i) => `${i + 1}. ${lineText(l)}`).join("; "), p.layering, p.glazeNotes, (p.decor || []).join("; "), p.decorTech, p.tools,
-        p.firing, p.bisqueTemp, p.fireTemp, p.priceLow, p.priceHigh, p.notes, piecePhotoIds(p).length]);
+        p.firing, p.bisqueTemp, p.fireTemp, p.priceLow, p.priceHigh, p.notes, piecePhotoIds(p).length, linkCell("piece", p.id)]);
     }
     downloadFile(toCSV(rows), `pottery-pieces-${todayStr()}.csv`);
   }
@@ -3204,12 +3224,101 @@ import {
   }
   function downloadGlazes() {
     const rows = [["Code", "Name", "Kind", "Owners", "Manufacturer / supplier", "Color", "Size", "Price", "Best place to buy", "Fire temp", "Bisque temp", "Clay it works on", "Runner", "Shrinkage (%)",
-      "Liked it?", "Description", "Recipe", "Notes", "Pieces used on"]];
+      "Liked it?", "Description", "Recipe", "Notes", "Pieces used on", "Link"]];
     for (const g of state.glazes.slice().sort(glazeSort)) {
       rows.push([g.code, g.name, typeLabel(g.type), ownersOf(g).join("; "), g.brand, g.color, g.size, g.price, g.where, g.cone, g.bisque, g.clayType, g.runner ? "Yes" : "", g.shrinkage,
-        ratingLabel(g.rating), g.description, g.recipe, g.notes, (isClay(g) ? piecesWithClay(g.name) : piecesWithGlaze(g.id)).length]);
+        ratingLabel(g.rating), g.description, g.recipe, g.notes, (isClay(g) ? piecesWithClay(g.name) : piecesWithGlaze(g.id)).length, linkCell("glaze", g.id)]);
     }
     downloadFile(toCSV(rows), `pottery-supplies-${todayStr()}.csv`);
+  }
+
+  // ---------- Duplicate glazes and supplies ----------
+  // The same one listed more than once: the same code however it's written (SC-6 / SC006), or the same name where the codes
+  // don't disagree (one has none). Clay bodies only match clay bodies. Gives groups of two or more.
+  function dupGroups() {
+    const up = new Map(state.glazes.map((g) => [g.id, g.id]));
+    const top = (id) => { while (up.get(id) !== id) id = up.get(id); return id; };
+    const join = (a, b) => up.set(top(a.id), top(b.id));
+    const byCode = new Map(), byName = new Map();
+    for (const g of state.glazes) {
+      const side = isClay(g) ? "c:" : "g:";
+      if (g.code && codeKey(g.code)) { const k = side + codeKey(g.code); if (byCode.has(k)) join(g, byCode.get(k)); else byCode.set(k, g); }
+      const n = (g.name || "").trim().toLowerCase();
+      if (n) { const k = side + n; if (!byName.has(k)) byName.set(k, []); byName.get(k).push(g); }
+    }
+    for (const same of byName.values()) {
+      if (same.length < 2) continue;
+      if (new Set(same.filter((g) => g.code).map((g) => codeKey(g.code))).size <= 1) same.slice(1).forEach((g) => join(g, same[0]));
+    }
+    const groups = new Map();
+    for (const g of state.glazes) { const k = top(g.id); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(g); }
+    return [...groups.values()].filter((x) => x.length > 1);
+  }
+  // Which one of a group to keep: the one with the most filled in, then the most photos and pieces, then the oldest
+  const glazeWeight = (g) => Object.entries(g).filter(([k, v]) => !["id", "createdAt", "example"].includes(k) && v !== "" && v != null && v !== false && !(Array.isArray(v) && !v.length)).length
+    + glazeIds(g).length + piecesWithGlaze(g.id).length;
+  const keepFirst = (grp) => grp.slice().sort((a, b) => glazeWeight(b) - glazeWeight(a) || (a.createdAt || 0) - (b.createdAt || 0));
+  // Fold the others into the first: blanks filled from them, differing notes kept side by side, owners and photos added
+  // together, and pieces that used them moved over. Then the others are deleted.
+  async function mergeGlazes(keep, others, code) {
+    const { id, ...out } = keep;
+    for (const o of others) for (const [k, v] of Object.entries(o)) {
+      if (["id", "createdAt", "photoIds", "photoId", "owners", "example", "code", "name"].includes(k)) continue;
+      if (v === "" || v == null || v === false || (Array.isArray(v) && !v.length)) continue;
+      const cur = out[k];
+      if (cur === "" || cur == null || cur === false) out[k] = v;
+      else if (["description", "recipe", "notes"].includes(k) && !String(cur).includes(String(v).trim())) out[k] = `${cur}\n\n${v}`;
+    }
+    const all = [keep, ...others];
+    out.code = code;
+    const owners = [...new Set(all.flatMap((g) => g.owners || []))]; if (owners.length) out.owners = owners;
+    out.photoIds = [...new Set(all.flatMap(glazeIds))]; out.photoId = out.photoIds[0] || "";
+    out.createdAt = Math.min(...all.map((g) => g.createdAt || Date.now()));
+    if (!(await api.save("glazes", id, out))) return false;
+    const gone = new Set(others.map((o) => o.id));
+    for (const p of state.pieces.filter((x) => (x.glazes || []).some((l) => gone.has(l.glazeId)))) {
+      const { id: pid, ...rest } = p;
+      await api.save("pieces", pid, { ...rest, glazes: p.glazes.map((l) => (gone.has(l.glazeId) ? { ...l, glazeId: id, name: out.name } : l)) });
+    }
+    // Pieces name their clay, so a clay listed under another name moves over by name
+    if (isClay(keep)) for (const o of others) if (o.name && o.name.toLowerCase() !== (out.name || "").toLowerCase())
+      for (const p of piecesWithClay(o.name)) { const { id: pid, ...rest } = p; await api.save("pieces", pid, { ...rest, clay: out.name }); }
+    for (const o of others) await api.remove("glazes", o.id);
+    return true;
+  }
+  function mergeSheet() {
+    const groups = dupGroups().map(keepFirst);
+    if (!groups.length) return toast("No duplicates found.", "ok");
+    const line = (g) => [g.code || "no code", typeLabel(g.type), ownersOf(g).join(", "), g.brand, g.color, g.size,
+      glazeIds(g).length ? plural(glazeIds(g).length, "photo") : "", piecesWithGlaze(g.id).length ? `used on ${plural(piecesWithGlaze(g.id).length, "piece")}` : ""].filter(Boolean).join(" · ");
+    openSheet(`<h3>Merge duplicates</h3>
+      <p class="hint" style="margin:0 0 14px">These look like the same thing listed more than once: the same code (however it's written), or the same name.
+        Merging keeps one, fills in its blanks from the others, adds up who has it and the photos, and moves pieces over to it. Untick any that aren't really the same.</p>
+      <div style="display:grid;gap:12px">${groups.map((grp, i) => {
+        const codes = [...new Set(grp.map((g) => (g.code || "").trim()).filter(Boolean))];
+        return `<div class="mg-group" style="border:1px solid var(--line);border-radius:12px;padding:12px">
+          <label style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" data-mg="${i}" checked style="width:auto"> ${esc(grp[0].name)}</label>
+          <ul class="hint" style="margin:6px 0 0;padding-left:30px;display:grid;gap:3px">${grp.map((g) => `<li>${esc(g.name !== grp[0].name ? `${g.name}: ` : "")}${esc(line(g))}</li>`).join("")}</ul>
+          ${codes.length > 1 ? `<div class="f" style="margin-top:10px"><span>Code to keep</span>${pillSet(`mg-code-${i}`, codes, [grp[0].code ? grp[0].code.trim() : codes[0]], { single: true, label: "Code to keep" })}</div>` : ""}
+        </div>`;
+      }).join("")}</div>
+      <div class="actions"><div class="right"><button class="btn ghost" type="button" id="mg-no">Cancel</button><button class="btn" type="button" id="mg-yes">Merge</button></div></div>`, (el) => {
+      wireForm(el);
+      const btn = el.querySelector("#mg-yes");
+      const count = () => { const n = el.querySelectorAll("[data-mg]:checked").length; btn.textContent = n ? `Merge ${n}` : "Merge"; btn.disabled = !n; };
+      count(); el.addEventListener("change", count);
+      el.querySelector("#mg-no").addEventListener("click", closeSheet);
+      btn.addEventListener("click", async () => {
+        btn.disabled = true; btn.textContent = "Merging…";
+        let done = 0;
+        for (const box of el.querySelectorAll("[data-mg]:checked")) {
+          const i = Number(box.dataset.mg), grp = groups[i];
+          const code = readPills(el, `mg-code-${i}`)[0] ?? (grp.find((g) => g.code) || {}).code ?? "";
+          if (await mergeGlazes(grp[0], grp.slice(1), (code || "").trim())) done++;
+        }
+        closeSheet(); toast(`Merged ${plural(done, "duplicate")}`, "ok");
+      });
+    }, { big: true });
   }
 
   // ---------- Events ----------
@@ -3248,6 +3357,7 @@ import {
     if (t.closest("[data-act='clear-examples']")) return clearExamples();
     if (t.closest("[data-act='csv-pieces']")) return downloadPieces();
     if (t.closest("[data-act='csv-glazes']")) return downloadGlazes();
+    if (t.closest("[data-act='merge-glazes']")) return mergeSheet();
     if (t.closest("[data-act='import-glazes']")) return importSheet();
     if (t.closest("[data-act='clear-ideas']")) { Object.assign(state, { isearch: "", filterBy: "" }); return render(); }
     const zi = t.closest("[data-zoom-idea]");
