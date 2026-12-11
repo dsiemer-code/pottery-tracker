@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-09T22:30:40Z">
+<meta name="app-build" content="2026-12-11T02:14:33Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -185,6 +185,15 @@ textarea { resize: vertical; min-height: 96px; }
 /* iPhone draws date boxes wider than the screen and shorter than the others; keep them inside their box and the same height */
 input[type="date"] { -webkit-appearance: none; appearance: none; display: block; max-width: 100%; min-height: 46px; text-align: left; }
 input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+/* Typed date boxes, with a calendar button inside the right end (an invisible date input over the icon opens the phone's picker) */
+.dt { position: relative; }
+.dt .dt-txt { padding-right: 52px; min-height: 46px; letter-spacing: .02em; }
+.dt .dt-txt.bad { border-color: #B8650F; }
+.dt-cal { position: absolute; right: 3px; top: 3px; bottom: 3px; width: 44px; display: grid; place-items: center; color: var(--accent); border-radius: 8px; overflow: hidden; }
+.dt-cal .dt-pick { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; margin: 0; border: 0; opacity: 0; cursor: pointer; }
+.dt-say { font-weight: 500; font-size: .82rem; color: var(--muted); }
+.dt-say:empty { display: none; }
+.dt-say.bad { color: #B8650F; }
 .f { display: grid; gap: 4px; font-size: .88rem; font-weight: 600; color: var(--muted); min-width: 0; }
 .fgrid { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
 .fgrid .full { grid-column: 1 / -1; }
@@ -225,6 +234,7 @@ html.locked, html.locked body { overflow: hidden; }
 .sheet .actions { display: flex; gap: 10px; justify-content: space-between; margin-top: 18px; flex-wrap: wrap; }
 .sheet .actions .right { display: flex; gap: 10px; margin-left: auto; }
 .sheet .hint { margin: 0; color: var(--muted); font-size: .85rem; }
+.sheet .hint.copy-note { margin: -6px 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--bg); color: var(--ink); }
 .sect-label { font-size: .88rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
 .pp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .pp-head h3 { margin: 0; }
@@ -597,14 +607,100 @@ import {
   let switchShows = () => {}; // set once signed in (admin switching whose shows to look at)
   const local = { pieces: [], glazes: [], ideas: [], shows: [], settings: {}, photos: {} };
 
-  function todayStr() {
-    const d = new Date();
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  }
+  // ---------- Dates ----------
+  // Saved as "2026-04-01", or "2026-04" when only the month is known (both sort right as text). Shown as "01 APR 2026" / "APR 2026".
+  const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  const p2 = (n) => String(n).padStart(2, "0");
+  const ymd = (d) => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  function todayStr() { return ymd(new Date()); }
   function dateLabel(dateStr) {
     if (!dateStr) return "";
-    const [y, m, d] = dateStr.split("-").map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    const [y, m, d] = String(dateStr).split("-").map(Number);
+    if (!y || !MONTHS[m - 1]) return String(dateStr);
+    return (d ? p2(d) + " " : "") + MONTHS[m - 1] + " " + y;
+  }
+  // A typed date: dd/mm/yyyy, or mm/yyyy for just the month. Also takes digits only (01042026, 042026, 010426),
+  // two-digit years, month names (1 Apr 2026, Apr 2026) and 2026-04-01. Gives "" for blank and null if it can't tell.
+  function parseDate(txt, { month = true } = {}) {
+    const t = String(txt || "").trim().toLowerCase(); if (!t) return "";
+    const year = (s) => (s.length === 2 ? 2000 + Number(s) : s.length === 4 ? Number(s) : 0);
+    const num = (x) => /^\d+$/.test(x);
+    let d = 0, m = 0, y = 0, r;
+    if ((r = t.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/))) { y = +r[1]; m = +r[2]; d = r[3] ? +r[3] : 0; }
+    else if (num(t)) {
+      if (t.length === 8) { d = +t.slice(0, 2); m = +t.slice(2, 4); y = +t.slice(4); }
+      else if (t.length === 6) {
+        const mm = +t.slice(0, 2), yyyy = +t.slice(2);
+        if (month && mm >= 1 && mm <= 12 && yyyy >= 1900 && yyyy <= 2099) { m = mm; y = yyyy; } // 122026 = Dec 2026
+        else { d = mm; m = +t.slice(2, 4); y = 2000 + +t.slice(4); } // 010426 = 01 Apr 2026
+      } else return null;
+    } else {
+      const parts = t.split(/[\s\/.,-]+/).filter(Boolean);
+      const named = parts.findIndex((x) => /^[a-z]{3,}$/.test(x));
+      if (named >= 0) {
+        m = MONTHS.findIndex((x) => parts[named].startsWith(x.toLowerCase())) + 1;
+        const nums = parts.filter((_, i) => i !== named);
+        if (!nums.every(num)) return null;
+        if (nums.length === 2) { if (nums[0].length === 4) { y = +nums[0]; d = +nums[1]; } else { d = +nums[0]; y = year(nums[1]); } }
+        else if (nums.length === 1) y = year(nums[0]);
+        else return null;
+      } else if (parts.length === 3 && parts.every(num)) { d = +parts[0]; m = +parts[1]; y = year(parts[2]); }
+      else if (parts.length === 2 && parts.every(num)) { m = +parts[0]; y = year(parts[1]); }
+      else return null;
+    }
+    if (y < 1900 || y > 2099 || m < 1 || m > 12) return null;
+    if (!d) return month ? `${y}-${p2(m)}` : null;
+    if (d > new Date(y, m, 0).getDate()) return null;
+    return `${y}-${p2(m)}-${p2(d)}`;
+  }
+  // A date box: type the date, or tap the calendar to pick one. The saved value sits in a hidden input with the given id.
+  // month: allow just a month and year (pieces); shows need the whole date.
+  const CAL_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>`;
+  const dateField = (id, label, val, { month = false, full = false } = {}) =>
+    `<label class="f${full ? " full" : ""}">${label}<span class="dt"${month ? " data-month" : ""}>`
+    + `<input class="dt-txt" id="${id}-txt" value="${esc(dateLabel(val))}" inputmode="numeric" placeholder="dd/mm/yyyy" autocomplete="off" autocorrect="off" spellcheck="false">`
+    + `<span class="dt-cal">${CAL_ICON}<input type="date" class="dt-pick" tabindex="-1" aria-label="Pick ${esc(label.toLowerCase())} from a calendar" value="${esc(val && val.length === 10 ? val : "")}"></span>`
+    + `<input type="hidden" id="${id}" value="${esc(val || "")}" data-date></span><span class="dt-say" aria-live="polite"></span></label>`;
+  const dateHelp = (box) => (box.hasAttribute("data-month") ? "Type it as dd/mm/yyyy, or mm/yyyy for just the month" : "Type it as dd/mm/yyyy");
+  function dateSync(txt) {
+    const box = txt.closest(".dt"), iso = parseDate(txt.value, { month: box.hasAttribute("data-month") });
+    txt.classList.toggle("bad", iso === null);
+    box.querySelector("[data-date]").value = iso || "";
+    box.querySelector(".dt-pick").value = iso ? (iso.length === 7 ? iso + "-01" : iso) : "";
+    return { iso, box, say: box.parentElement.querySelector(".dt-say") };
+  }
+  const dateSay = (say, text, bad = false) => { say.textContent = text; say.classList.toggle("bad", bad); };
+  // Capture, so the hidden value is up to date before a form's own listeners (section summaries) read it
+  document.addEventListener("input", (e) => {
+    const txt = e.target.closest && e.target.closest(".dt-txt"); if (!txt) return;
+    const { iso, box, say } = dateSync(txt);
+    if (iso) dateSay(say, dateLabel(iso) === txt.value.trim().toUpperCase() ? "" : "= " + dateLabel(iso));
+    else dateSay(say, iso === null && txt.value.trim().length >= 6 ? dateHelp(box) : "", iso === null);
+  }, true);
+  document.addEventListener("change", (e) => {
+    const t = e.target; if (!t.classList) return;
+    if (t.classList.contains("dt-txt")) { // done typing: show it the way it'll be shown everywhere
+      const { iso, box, say } = dateSync(t);
+      if (iso) t.value = dateLabel(iso);
+      dateSay(say, iso === null ? dateHelp(box) : "", iso === null);
+    } else if (t.classList.contains("dt-pick")) {
+      const txt = t.closest(".dt").querySelector(".dt-txt");
+      txt.value = dateLabel(t.value);
+      txt.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }, true);
+  // With a mouse, clicking a date input doesn't open its calendar by itself
+  document.addEventListener("click", (e) => {
+    const pick = e.target.closest && e.target.closest(".dt-pick");
+    if (pick && matchMedia("(pointer: fine)").matches && pick.showPicker) try { pick.showPicker(); } catch (ex) {}
+  });
+  // Before saving: a date box with something in it that isn't a date
+  function badDate(el) {
+    const b = [...el.querySelectorAll(".dt-txt")].find((x) => !x.closest("[hidden]") && parseDate(x.value, { month: x.closest(".dt").hasAttribute("data-month") }) === null);
+    if (!b) return false;
+    const d = b.closest("details"); if (d) d.open = true;
+    b.focus(); toast(`“${b.value.trim()}” isn't a date. ${dateHelp(b.closest(".dt"))}.`, "warn");
+    return true;
   }
   function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -1966,6 +2062,8 @@ import {
     const out = [];
     d.querySelectorAll(".sect-body input, .sect-body select, .sect-body textarea, .sect-body [aria-checked='true'], .sect-body .pick-btn .nm:not(.placeholder)").forEach((x) => {
       if (x.closest("[hidden]") || x.classList.contains("vh") || x.type === "file") return;
+      if (x.hasAttribute("data-date")) { const lab = x.closest("label"); return x.value && out.push(`${lab ? lab.firstChild.textContent.trim() : ""} ${dateLabel(x.value)}`); }
+      if (x.closest(".dt")) return; // a date's typing box and calendar: its saved value (above) is enough
       if (x.matches("[aria-checked], .nm")) return out.push(x.textContent.trim());
       if (x.closest(".gline")) return; // a glaze's coats and notes; its name is enough here
       const v = (x.value || "").trim(); if (!v || v.startsWith("__")) return;
@@ -2027,10 +2125,12 @@ import {
   const vSect = (title, inner) => (inner.trim() ? `<section class="vsect"><h4>${title}</h4>${inner}</section>` : "");
   const vList = (rows) => (rows.trim() ? `<dl class="vlist">${rows}</dl>` : "");
   const vText = (label, val) => (val ? `${label ? `<div class="vlabel">${label}</div>` : ""}<p class="vtext">${esc(val)}</p>` : "");
-  const viewActions = (editId, can = canEdit()) => `<div class="actions"><div class="right"><button class="btn ghost" type="button" data-v-close>Close</button>${can ? `<button class="btn" type="button" data-v-edit="${esc(editId)}">Edit</button>` : ""}</div></div>`;
-  function wireView(el, onEdit) {
+  // dup: also offer Duplicate (a new copy to change a few things on, for a run of similar glazes or pieces)
+  const viewActions = (editId, can = canEdit(), { dup = false } = {}) => `<div class="actions">${can && dup ? `<button class="btn ghost" type="button" data-v-dup>Duplicate</button>` : ""}<div class="right"><button class="btn ghost" type="button" data-v-close>Close</button>${can ? `<button class="btn" type="button" data-v-edit="${esc(editId)}">Edit</button>` : ""}</div></div>`;
+  function wireView(el, onEdit, onDup) {
     el.querySelector("[data-v-close]").addEventListener("click", closeSheet);
     const ed = el.querySelector("[data-v-edit]"); if (ed) ed.addEventListener("click", onEdit);
+    const du = el.querySelector("[data-v-dup]"); if (du && onDup) du.addEventListener("click", onDup);
     el.addEventListener("click", (e) => {
       const vg = e.target.closest("[data-view-glaze]"); if (vg) { const g = glazeById(vg.dataset.viewGlaze); if (g) glazeView(g); return; }
       const vp = e.target.closest("[data-view-piece]"); if (vp) { const p = pieceById(vp.dataset.viewPiece); if (p) pieceView(p); }
@@ -2063,9 +2163,9 @@ import {
       ${vSect("Firing", vList(vRow("Firing type", p.firing) + vRow("Bisque", p.bisqueTemp) + vRow("Glaze firing", p.fireTemp)))}
       ${canEdit() ? vSect("Price range", vList(vRow("Price", priceRange(p)))) : ""}
       ${vSect("Comments", vText("", p.notes))}
-      ${viewActions(p.id, canEditPiece(p))}`, (el) => {
+      ${viewActions(p.id, canEditPiece(p), { dup: true })}`, (el) => {
       el.classList.add("view");
-      wireView(el, () => pieceSheet(p));
+      wireView(el, () => pieceSheet(p), () => pieceSheet(null, { copyOf: p }));
       el.querySelectorAll("img[data-pid]").forEach(async (img) => { const src = await loadPhoto(img.dataset.pid); if (src) img.src = src; });
       el.querySelectorAll("[data-vph]").forEach((b) => b.addEventListener("click", async () => {
         viewPhotos(await Promise.all(ids.map(loadPhoto)), Number(b.dataset.vph), p.name);
@@ -2091,16 +2191,18 @@ import {
         const src = photoSrc(pieceIds(p)[0]);
         return `<button type="button" class="gchip" data-view-piece="${esc(p.id)}">${src ? `<img src="${esc(src)}" alt="">` : `<span class="dot"></span>`}<span>${esc(p.name)}</span></button>`;
       }).join("")}</div>`) : ""}
-      ${viewActions(g.id)}`, (el) => {
+      ${viewActions(g.id, canEdit(), { dup: true })}`, (el) => {
       el.classList.add("view");
-      wireView(el, () => glazeSheet(g));
+      wireView(el, () => glazeSheet(g), () => glazeSheet(null, { copyOf: g }));
       el.querySelectorAll("img[data-pid]").forEach(async (img) => { const src = await loadPhoto(img.dataset.pid); if (src) img.src = src; });
       el.querySelectorAll("[data-vph]").forEach((b) => b.addEventListener("click", async () => viewPhotos(await Promise.all(gids.map(loadPhoto)), Number(b.dataset.vph), g.name)));
     }, { big: true });
   }
 
-  function pieceSheet(p, { student = false } = {}) {
+  function pieceSheet(p, { student = false, copyOf = null } = {}) {
     const isNew = !p;
+    // A copy: everything but its photos and how it turned out (tags), as a new piece to change a few things on
+    if (copyOf) { const { id, photoIds, bottomPhotoId, tags, createdAt, example, ...rest } = copyOf; p = rest; }
     p = p || { name: "", date: "", clay: "", glazes: [], notes: "", ...(student ? { student: true, by: myUid() } : {}) };
     const mine = !canEdit(); // a student working on their own piece: their name is the artist, no new glazes or clays
     let photos = pieceIds(p).map((id) => ({ id, src: photoCache.get(id) || "" }));
@@ -2111,10 +2213,11 @@ import {
     const artistList = artistNames();
     if (isNew && !p.artist && myName()) p = { ...p, artist: myName() };
     if (p.clay && !clayList.includes(p.clay)) clayList.push(p.clay);
-    const dateIn = ([k, label]) => `<label class="f">${label}<input type="date" id="p-st-${k}" value="${esc(stageDate(p, k))}"></label>`;
+    const dateIn = ([k, label]) => dateField("p-st-" + k, label, stageDate(p, k), { month: true });
 
     openSheet(`
       <h3>${isNew ? (p.student ? (mine ? "Add my piece" : "Add a student piece") : "Add a piece") : "Edit piece"}</h3>
+      ${copyOf ? `<p class="hint copy-note">A copy of <b>${esc(copyOf.name)}</b>, without its photos or tags. Change what's different, then add it.</p>` : ""}
       <form id="pform" novalidate>
         <div class="fgrid">
           <div class="full">
@@ -2382,6 +2485,7 @@ import {
           el.querySelector(other ? "#p-form-other" : "#p-form-f .selbtn").focus();
           toast(other ? "Type the form of this piece." : "Choose the form of this piece (mug, bowl…).", "warn"); return;
         }
+        if (badDate(el)) return;
         if (photos.some((ph) => !ph.src && !ph.id) || (bottom && !bottom.src && !bottom.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
         let clay = el.querySelector("#p-clay").value;
         if (clay === "__new") {
@@ -2445,7 +2549,7 @@ import {
   const canEditIdea = (it) => canEdit() || (!!state.role && !!it && !!it.by && it.by === myUid());
   // The name to show: their current name in People when we have it (full access), else the name saved with the idea
   const ideaWho = (it) => { const m = state.members.find((x) => x.id === it.by); return (m && personName(m)) || (it.by && it.by === myUid() && myName()) || it.byName || "Someone"; };
-  const ideaWhen = (it) => new Date(it.createdAt || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const ideaWhen = (it) => dateLabel(ymd(new Date(it.createdAt || Date.now())));
   const ideaCaption = (it) => (it.by && it.by === myUid() ? "My inspiration" : `${ideaWho(it)}'s inspiration`);
   const isLink = (t) => /^https?:\/\/\S+$/i.test((t || "").trim());
   const srcHTML = (t) => (isLink(t) ? `<a href="${esc(t.trim())}" target="_blank" rel="noopener noreferrer">${esc(t.trim().replace(/^https?:\/\/(www\.)?/i, "").slice(0, 60))}</a>` : esc(t));
@@ -2593,7 +2697,8 @@ import {
   const SHOW_STATUS = [["interested", "Thinking about it"], ["applied", "Applied"], ["accepted", "Accepted"], ["declined", "Not accepted"], ["skipped", "Not going"]];
   const SHOW_PROVIDED = [["table", "Table"], ["chairs", "Chairs"], ["tent", "Tent"], ["power", "Electricity"], ["wifi", "Wi-Fi"]];
   const showStatus = (x) => (SHOW_STATUS.find(([k]) => k === x.status) || [])[1] || "";
-  const showDays = (x) => (x.start && x.end && x.end !== x.start ? `${dateLabel(x.start).replace(/, \d{4}$/, "")} – ${dateLabel(x.end)}` : dateLabel(x.start));
+  // "04 APR – 06 APR 2026": the year once when both days are in the same year
+  const showDays = (x) => (x.start && x.end && x.end !== x.start ? `${x.start.slice(0, 4) === x.end.slice(0, 4) ? dateLabel(x.start).replace(/ \d{4}$/, "") : dateLabel(x.start)} – ${dateLabel(x.end)}` : dateLabel(x.start));
   const showLast = (x) => x.end || x.start || "";
   const money = (v) => (v ? `$${v}` : "");
   // Whose shows are on screen (the admin can look at someone else's); their booth photos live in that person's area
@@ -2675,7 +2780,7 @@ import {
     const isNew = !x;
     x = x || { name: "", provided: [] };
     let photos = showIds(x).map((id) => ({ id, src: photoCache.get(id) || "" }));
-    const dateIn = (id, label, val) => `<label class="f">${label}<input type="date" id="${id}" value="${esc(val || "")}"></label>`;
+    const dateIn = (id, label, val) => dateField(id, label, val);
     openSheet(`
       <h3>${isNew ? "Add a show" : "Edit show"}</h3>
       <form id="sform" novalidate>
@@ -2757,6 +2862,7 @@ import {
         const v = (id) => el.querySelector("#" + id).value.trim();
         const name = v("s-name");
         if (!name) { el.querySelector("#s-name").focus(); toast("Give the show a name.", "warn"); return; }
+        if (badDate(el)) return;
         if (photos.some((ph) => !ph.src && !ph.id)) { toast("A photo is still loading. Try again in a moment.", "warn"); return; }
         let start = v("s-start"), end = v("s-end");
         if (!start && end) { start = end; end = ""; }
@@ -2783,8 +2889,10 @@ import {
   }
 
   // Glazes, underglazes, clay bodies and other supplies all use this popup
-  function glazeSheet(g, { type = "glaze" } = {}) {
+  function glazeSheet(g, { type = "glaze", copyOf = null } = {}) {
     const isNew = !g;
+    // A copy: maker, size, firing, notes and the rest carry over; its own name, code, photos and rating don't
+    if (copyOf) { const { id, name, code, photoIds, photoId, rating, createdAt, example, ...rest } = copyOf; g = { ...rest, name: "", code: "" }; }
     g = g || { name: "", brand: "", rating: "", notes: "", type };
     let photos = glazeIds(g).map((id) => ({ id, src: photoCache.get(id) || "" }));
     const clay = isClay(g);
@@ -2794,6 +2902,7 @@ import {
     const usedOn = isNew ? [] : (clay ? piecesWithClay(g.name) : piecesWithGlaze(g.id)).sort(pieceSort);
     openSheet(`
       <h3>${isNew ? "Add a glaze or supply" : `Edit ${esc(typeLabel(g.type).toLowerCase())}`}</h3>
+      ${copyOf ? `<p class="hint copy-note">A copy of <b>${esc(gLabel(copyOf))}</b>. Give it its own name and code, and change anything else that's different.</p>` : ""}
       <form id="gform" novalidate>
         <div class="fgrid">
           <div class="full">
