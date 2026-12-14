@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-13T16:34:12Z">
+<meta name="app-build" content="2026-12-14T14:04:57Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -990,10 +990,39 @@ import {
     })());
     return photoWaits.get(id);
   }
+  // What pages show: a short blob: link to the picture, made once per photo, rather than its whole data. Lists with
+  // many photos then redraw quickly, and the phone decodes each picture once instead of on every redraw.
+  const photoUrls = new Map();
+  function shownSrc(id) {
+    if (photoUrls.has(id)) return photoUrls.get(id);
+    const d = photoCache.get(id) || ""; if (!d) return "";
+    const comma = d.indexOf(","), head = d.slice(0, comma);
+    if (!d.startsWith("data:") || !head.endsWith(";base64")) return d;
+    try {
+      const bin = atob(d.slice(comma + 1)), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const u = URL.createObjectURL(new Blob([bytes], { type: head.slice(5, -7) || "image/jpeg" }));
+      photoUrls.set(id, u); return u;
+    } catch (e) { return d; }
+  }
+  // For cards: the picture if it's on hand, without fetching it (cards fetch theirs as they come near the screen)
+  const cachedSrc = (id) => (id && photoCache.has(id) ? shownSrc(id) : "");
+  // Card photos are fetched as the card comes within about a screen of view, so the ones she's looking at come first,
+  // and each goes straight into its card when it arrives instead of redrawing the whole list.
+  const nearView = "IntersectionObserver" in window ? new IntersectionObserver((seen) => seen.forEach((e) => {
+    if (!e.isIntersecting) return;
+    const img = e.target; nearView.unobserve(img);
+    loadPhoto(img.dataset.pid).then((src) => { if (src) img.src = shownSrc(img.dataset.pid); });
+  }), { rootMargin: "800px 0px" }) : null;
+  function watchCardPhotos(v) {
+    const waiting = v.querySelectorAll(".card .slide:first-child img[data-pid]:not([src])");
+    if (nearView) { nearView.disconnect(); waiting.forEach((img) => nearView.observe(img)); }
+    else waiting.forEach((img) => loadPhoto(img.dataset.pid).then((src) => { if (src) img.src = shownSrc(img.dataset.pid); }));
+  }
   // The photo if it's already here; otherwise start fetching it and redraw when it arrives
   function photoSrc(id) {
     if (!id) return "";
-    if (photoCache.has(id)) return photoCache.get(id);
+    if (photoCache.has(id)) return shownSrc(id);
     loadPhoto(id).then((src) => { if (src && !photoRender) photoRender = requestAnimationFrame(() => { photoRender = 0; render(); }); });
     return "";
   }
@@ -1009,6 +1038,7 @@ import {
   function dropPhoto(id) {
     if (!id) return;
     photoCache.delete(id);
+    if (photoUrls.has(id)) { URL.revokeObjectURL(photoUrls.get(id)); photoUrls.delete(id); }
     if (!fs) delete local.photos[id];
     else if (!canEdit()) deleteDoc(photoRef(id)).catch(() => {}); // a student can't remove a photo someone else added; leave it quietly
     else write(() => deleteDoc(photoRef(id)));
@@ -1357,6 +1387,7 @@ import {
     v.querySelectorAll(".strip").forEach((s) => { const i = state.strip[s.dataset.strip] || 0; if (i) { s.scrollLeft = i * s.clientWidth; loadSlides(s, i); } });
     if (caret !== null) { const q = document.getElementById(active); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
     v.dataset.tab = state.tab;
+    watchCardPhotos(v);
     if (anchor) { const k = v.querySelector(anchor.sel), c = k && k.closest(".card"); if (c) { const d = c.getBoundingClientRect().top - anchor.top; if (Math.abs(d) > 1) window.scrollBy(0, d); } }
     followLink();
   }
@@ -1435,7 +1466,7 @@ import {
     const at = Math.min(state.strip[p.id] || 0, Math.max(0, ids.length - 1));
     // Photos sit side by side in a strip she can swipe; only the cover is fetched up front, the rest as she swipes
     const slides = ids.map((id, i) => {
-      const src = i === 0 ? photoSrc(id) : photoCache.get(id) || "";
+      const src = cachedSrc(id);
       const bottom = id === p.bottomPhotoId;
       return `<button type="button" class="slide" data-zoom-piece="${esc(p.id)}" data-i="${i}" aria-label="See ${bottom ? "the bottom" : `photo ${i + 1}`} of ${esc(p.name)} bigger">${src ? `<img src="${esc(src)}" alt="">` : `<img data-pid="${esc(id)}" alt="">`}${bottom ? `<span class="tagb">Bottom</span>` : ""}</button>`;
     }).join("");
@@ -2626,7 +2657,7 @@ import {
   function ideaCard(it) {
     const ids = ideaIds(it), at = Math.min(state.strip[it.id] || 0, Math.max(0, ids.length - 1));
     const slides = ids.map((id, i) => {
-      const src = i === 0 ? photoSrc(id) : photoCache.get(id) || "";
+      const src = cachedSrc(id);
       return `<button type="button" class="slide" data-zoom-idea="${esc(it.id)}" data-i="${i}" aria-label="See photo ${i + 1} bigger">${src ? `<img src="${esc(src)}" alt="">` : `<img data-pid="${esc(id)}" alt="">`}</button>`;
     }).join("");
     return `<article class="card">
@@ -2773,7 +2804,7 @@ import {
   function showCard(x) {
     const st = showStatus(x), ids = showIds(x), at = Math.min(state.strip[x.id] || 0, Math.max(0, ids.length - 1));
     const slides = ids.map((id, i) => {
-      const src = i === 0 ? photoSrc(id) : photoCache.get(id) || "";
+      const src = cachedSrc(id);
       return `<button type="button" class="slide" data-zoom-show="${esc(x.id)}" data-i="${i}" aria-label="See photo ${i + 1} bigger">${src ? `<img src="${esc(src)}" alt="">` : `<img data-pid="${esc(id)}" alt="">`}</button>`;
     }).join("");
     const where = [x.venue, x.address].filter(Boolean).join(", ");
@@ -3368,7 +3399,7 @@ import {
   function loadSlides(strip, i) {
     [i, i + 1].forEach((k) => {
       const img = strip.children[k] && strip.children[k].querySelector("img[data-pid]");
-      if (img && !img.getAttribute("src")) loadPhoto(img.dataset.pid).then((src) => { if (src) img.src = src; });
+      if (img && !img.getAttribute("src")) loadPhoto(img.dataset.pid).then((src) => { if (src) img.src = shownSrc(img.dataset.pid); });
     });
   }
   const stripAt = (s) => Math.round(s.scrollLeft / Math.max(1, s.clientWidth));
