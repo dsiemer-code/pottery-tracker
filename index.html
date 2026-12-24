@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-24T14:51:45Z">
+<meta name="app-build" content="2026-12-24T15:30:45Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -1194,6 +1194,7 @@ import {
       local.consign = [
         { storeId: "st1", pieceId: "p1", name: "Blue serving bowl", code: "091825", qty: "1", price: "64", dateIn: d(70), sales: [], back: [] },
         { storeId: "st1", name: "Small stamped tray", code: "223695V", qty: "6", price: "39.99", dateIn: d(70), sales: [{ id: "sa1", date: d(45), qty: "2", price: "39.99", share: 55.99 }, { id: "sa2", date: d(12), qty: "1", price: "39.99", share: 27.99 }], back: [] },
+        { storeId: "st1", name: "Ramen bowl", code: "091225", qty: "0", price: "34.99", dateIn: d(90), sales: [], back: [] },
         { storeId: "st1", name: "My favorite mug", code: "411121E", qty: "9", price: "32.99", dateIn: d(20), sales: [], back: [] },
         { storeId: "st2", name: "Spoon rest", code: "MH-14", qty: "4", price: "18", dateIn: d(100), sales: [{ id: "sa3", date: d(30), qty: "1", price: "18", share: 15.66 }], back: [] },
         { storeId: "st2", name: "Garlic and oil dish", code: "MH-15", qty: "2", price: "29.99", dateIn: d(20), sales: [], back: [{ id: "bk1", date: d(5), qty: "1" }] }
@@ -2862,6 +2863,8 @@ import {
   const backQty = (it) => (it.back || []).reduce((n, b) => n + num(b.qty), 0);
   const thereQty = (it) => Math.max(0, num(it.qty) - soldQty(it) - backQty(it));
   // What the store takes from each sale: its share (not for rent-only stores) plus any card or other fee
+  // Item number order, as stores print their reports; things without a number go last, by name
+  const byCode = (a, b) => (!a.code - !b.code) || (a.code || "").localeCompare(b.code || "", undefined, { numeric: true }) || itemName(a).localeCompare(itemName(b));
   const storeCutPct = (s) => (s.deal === "rent" ? 0 : num(s.keep)) + num(s.fee);
   const myShare = (s, gross) => round2((gross * Math.max(0, 100 - storeCutPct(s))) / 100);
   const itemPiece = (it) => (it.pieceId ? pieceById(it.pieceId) : null);
@@ -2937,7 +2940,7 @@ import {
     return `
       <div class="vhead"><h3>${esc(s.name)}</h3>${dealLine(s) ? `<div class="vsub">${esc(dealLine(s))}</div>` : ""}</div>
       <div class="store-tots">${storeTile("At the store", cash(t.value), plural(t.there, "piece"))}${storeTile("Sold", cash(t.gross), plural(t.sold, "piece"))}${storeTile("Your share", cash(t.earned))}${storeTile("Paid to you", cash(t.paid))}${storeTile("Owed to you", cash(t.owed))}</div>
-      <div class="store-acts"><button type="button" class="btn small" data-st-add>+ Add items</button>${there.length ? `<button type="button" class="btn small ghost" data-st-count>Update from the store's count</button>` : ""}<button type="button" class="btn small ghost" data-st-pay>Record a payment</button>${there.length ? `<button type="button" class="btn small ghost" data-st-csv>Download list</button>` : ""}</div>
+      <div class="store-acts"><button type="button" class="btn small" data-st-add>+ Add items</button>${t.items.length ? `<button type="button" class="btn small ghost" data-st-count>Update from the store's count</button>` : ""}<button type="button" class="btn small ghost" data-st-pay>Record a payment</button>${there.length ? `<button type="button" class="btn small ghost" data-st-csv>Download list</button>` : ""}</div>
       <section class="vsect"><h4>At the store (${there.length})</h4>${there.length ? there.map(row).join("") : `<p class="hint">Nothing here right now. Tap “+ Add items” when you drop things off.</p>`}</section>
       ${sales.length ? `<section class="vsect"><h4>Sold (${t.sold})</h4>${sales.map(({ it, x }) => `<button type="button" class="srow sline" data-it-edit="${esc(it.id)}"><span class="srow-main"><b>${esc(itemName(it))}</b>
           <small>${esc([dateLabel(x.date), `${num(x.qty)} × ${cash(num(x.price))}`, `you get ${cash(num(x.share))}`].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</section>` : ""}
@@ -2948,8 +2951,8 @@ import {
         + vRow("How they pay you", s.payout) + vRow("Unsold things can stay", num(s.days) ? plural(num(s.days), "day") : "")) + vText("How they keep track", s.tracking))}
       ${vSect("Contact", vList(vRow("Contact", contact) + vRow("Address", s.address) + vRow("Website", s.website)))}
       ${vSect("Notes", vText("", s.notes))}
-      ${done.length ? `<details class="vsect st-done"><summary><h4 style="display:inline">All sold or taken back (${done.length})</h4></summary>${done.map((it) => `<button type="button" class="srow sline" data-it-edit="${esc(it.id)}"><span class="srow-main"><b>${esc(itemName(it))}</b>
-          <small>${esc([it.code ? `#${it.code}` : "", `${soldQty(it)} sold`, backQty(it) ? `${backQty(it)} taken back` : ""].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</details>` : ""}
+      ${done.length ? `<details class="vsect st-done"><summary><h4 style="display:inline">Nothing at the store now (${done.length})</h4></summary>${done.map((it) => `<button type="button" class="srow sline" data-it-edit="${esc(it.id)}"><span class="srow-main"><b>${esc(itemName(it))}</b>
+          <small>${esc([it.code ? `#${it.code}` : "", num(it.price) ? cash(num(it.price)) : "", soldQty(it) ? `${soldQty(it)} sold` : "", backQty(it) ? `${backQty(it)} taken back` : "", soldQty(it) || backQty(it) ? "" : "None there"].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</details>` : ""}
       <div class="actions"><button class="btn ghost" type="button" data-st-edit>Edit store</button><div class="right"><button class="btn" type="button" data-st-close>Close</button></div></div>`;
   }
   function storeView(id, fallback) {
@@ -3062,6 +3065,7 @@ import {
           ${textIn("it-name", "What it is", it.name, "e.g. Small stamped tray", { full: true })}
           ${textIn("it-code", "Store's item number", it.code, "If the store uses them")}
           ${numIn("it-qty", "How many", it.qty, "1")}
+          <p class="hint full" style="margin-top:-6px">0 is fine for something sold out that may come back: it stays on the list with its item number and price.</p>
           ${numIn("it-price", "Price each ($)", it.price, "What the store sells it for", { pre: "$" })}
           ${dateField("it-in", "Dropped off", it.dateIn)}
           <p class="hint full" id="it-say"></p>
@@ -3098,13 +3102,13 @@ import {
         const pieceId = el.querySelector("#it-piece").value, p = pieceById(pieceId);
         const name = v("it-name") || (p ? p.name : "");
         if (!name) { el.querySelector("#it-name").focus(); return toast("Say what it is, or pick one of your pieces.", "warn"); }
-        const qty = Math.round(num(v("it-qty")) || 1), used = sales.reduce((n, x) => n + num(x.qty), 0) + back.reduce((n, x) => n + num(x.qty), 0);
+        const qty = v("it-qty") === "" ? 1 : Math.max(0, Math.round(num(v("it-qty")))), used = sales.reduce((n, x) => n + num(x.qty), 0) + back.reduce((n, x) => n + num(x.qty), 0);
         if (qty < used) { el.querySelector("#it-qty").focus(); return toast(`${used} of these already sold or came back, so How many can't be less than ${used}.`, "warn"); }
         const data = { storeId: s.id, pieceId, name, code: v("it-code"), qty: String(qty), price: v("it-price").replace(/^\$/, ""), dateIn: v("it-in"), notes: v("it-notes"),
           sales, back, createdAt: it.createdAt || Date.now() };
         if (it.example) data.example = true;
         if (!(await api.saveTo(storesOwner(), "consign", it.id || uid(), data))) return;
-        toast(isNew ? `Added ${qty > 1 ? `${qty} × ` : ""}${name}` : "Saved", "ok");
+        toast(isNew ? (qty ? `Added ${qty > 1 ? `${qty} × ` : ""}${name}` : `Added ${name}, with none at the store now`) : "Saved", "ok");
         if (next) itemSheet(s, null, { date: data.dateIn }); else back2store();
       };
       el.querySelector("#itform").addEventListener("submit", (e) => { e.preventDefault(); save(false); });
@@ -3172,13 +3176,13 @@ import {
   // For stores that send a stock report: type how many they have of each, and the difference is recorded.
   // Fewer than here = sold on the report's date at the item's price; more than here = more dropped off.
   function countSheet(s) {
-    const items = storeItems(s.id).filter((it) => thereQty(it) > 0).sort((a, b) => (a.code || "~").localeCompare(b.code || "~", undefined, { numeric: true }) || itemName(a).localeCompare(itemName(b)));
+    const items = storeItems(s.id).sort(byCode);
     openSheet(`
       <h3>Update from ${esc(s.name)}'s count</h3>
-      <p class="hint" style="margin:-6px 0 14px">Type how many the store has of each, from its report (On Hand). Fewer than here are recorded as sold on the report's date at the item's price. More than here are added as dropped off.</p>
+      <p class="hint" style="margin:-6px 0 14px">Type how many the store has of each, from its report (On Hand). Fewer than here are recorded as sold on the report's date at the item's price. More than here are added as dropped off, including things that were sold out.</p>
       <form id="cntform" novalidate>
         <div class="fgrid">${dateField("cnt-date", "Report date", todayStr())}</div>
-        <div class="cnt-list" style="margin-top:14px">${items.map((it) => `<label class="srow cnt-row"><span class="srow-main"><b>${esc(itemName(it))}</b><small>${esc([it.code ? `#${it.code}` : "", `${thereQty(it)} here`, cash(num(it.price))].filter(Boolean).join(" · "))}</small></span>
+        <div class="cnt-list" style="margin-top:14px">${items.map((it) => `<label class="srow cnt-row"><span class="srow-main"><b>${esc(itemName(it))}</b><small>${esc([it.code ? `#${it.code}` : "", `${thereQty(it)} here`, num(it.price) ? cash(num(it.price)) : ""].filter(Boolean).join(" · "))}</small></span>
           <input class="cnt-in" inputmode="numeric" data-cnt="${esc(it.id)}" value="${thereQty(it)}" aria-label="How many ${esc(itemName(it))} the store has"></label>`).join("")}</div>
         <p class="hint" id="cnt-say" style="margin-top:10px"></p>
       </form>
@@ -3211,7 +3215,7 @@ import {
   // What's at the store, to check against theirs or hand over
   function storeCSV(s) {
     const rows = [["Store item #", "Item", "How many there", "Price each", "Dropped off"]];
-    for (const it of storeItems(s.id).filter((x) => thereQty(x) > 0).sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true })))
+    for (const it of storeItems(s.id).filter((x) => thereQty(x) > 0).sort(byCode))
       rows.push([it.code || "", itemName(it), thereQty(it), it.price || "", it.dateIn || ""]);
     downloadFile(toCSV(rows), `${(s.name || "store").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase()}-${todayStr()}.csv`);
   }
