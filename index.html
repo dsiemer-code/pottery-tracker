@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-14T14:04:57Z">
+<meta name="app-build" content="2026-12-24T14:51:45Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -133,6 +133,27 @@ main { padding-block: 18px 110px; display: grid; gap: 16px; }
 .thumb, .gdot { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; flex: none; background: var(--accent-soft); display: inline-grid; place-items: center; color: var(--accent); font-weight: 800; }
 
 /* Cards */
+/* My stores */
+.store-tots { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin: 4px 0 14px; }
+.stile { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stile .stl { font-size: .8rem; color: var(--muted); }
+.stile b { font-size: 1.15rem; }
+.stile small { font-size: .8rem; color: var(--muted); }
+.store-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.srow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-bottom: 0; font: inherit; color: inherit; }
+.srow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.srow-main b { font-weight: 600; overflow-wrap: anywhere; }
+.srow-main small { color: var(--muted); font-size: .85rem; }
+.srow-main small.late { color: var(--warn); font-weight: 600; }
+.srow-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.sthumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; background: var(--bg); }
+.sthumb.nopic { display: grid; place-items: center; color: var(--muted); }
+.sthumb.nopic svg { width: 26px; height: 26px; }
+.st-done summary { cursor: pointer; padding: 6px 0; }
+.cnt-row { cursor: text; }
+.cnt-row.changed .cnt-in { border-color: var(--accent); background: var(--accent-soft, #eef3ff); }
+.cnt-in { width: 64px; text-align: center; font: inherit; font-size: 1.05rem; padding: 8px; border: 1px solid var(--line); border-radius: 10px; flex: none; }
+@media (max-width: 520px) { .srow { flex-wrap: wrap; } .srow-acts { width: 100%; justify-content: flex-start; padding-left: 54px; } .cnt-row { flex-wrap: nowrap; } }
 .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
 .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 .card .pic { position: relative; aspect-ratio: 4 / 3; background: var(--accent-soft); border: 0; padding: 0; width: 100%; display: block; overflow: hidden; }
@@ -525,6 +546,7 @@ details.sect[open] > summary { border-bottom: 1px solid var(--line); margin-bott
       <button role="tab" aria-selected="false" data-tab="glazes" aria-label="Glazes &amp; supplies"><span class="tl-long">Glazes &amp; supplies</span><span class="tl-short">Glazes</span></button>
       <button role="tab" aria-selected="false" data-tab="ideas" aria-label="Inspiration"><span class="tl-long">Inspiration</span><span class="tl-short">Ideas</span></button>
       <button role="tab" aria-selected="false" data-tab="shows" aria-label="My shows" hidden><span class="tl-long">My shows</span><span class="tl-short">Shows</span></button>
+      <button role="tab" aria-selected="false" data-tab="stores" aria-label="My stores" hidden><span class="tl-long">My stores</span><span class="tl-short">Stores</span></button>
     </nav>
   </div>
 </header>
@@ -606,11 +628,12 @@ import {
     return out;
   };
 
-  const state = { tab: "pieces", pieces: [], glazes: [], ideas: [], isearch: "", filterBy: "", shows: [], showPast: false, showsOf: "", settings: {}, loaded: { p: false, g: false }, search: "", gsearch: "", filterGlaze: "", filterRating: "", filterType: "", filterForm: "", filterTag: "", filterStatus: "", filterArtist: "", filterOwner: "Studio", filterRuns: "", pickOwner: "Studio", offline: false, strip: {}, role: null, me: null, members: [], requests: [], accessError: false };
+  const state = { tab: "pieces", pieces: [], glazes: [], ideas: [], isearch: "", filterBy: "", shows: [], showPast: false, showsOf: "", stores: [], consign: [], storesOf: "", settings: {}, loaded: { p: false, g: false }, search: "", gsearch: "", filterGlaze: "", filterRating: "", filterType: "", filterForm: "", filterTag: "", filterStatus: "", filterArtist: "", filterOwner: "Studio", filterRuns: "", pickOwner: "Studio", offline: false, strip: {}, role: null, me: null, members: [], requests: [], accessError: false };
 
   // Local-only fallback when saving isn't available (demo mode)
   let switchShows = () => {}; // set once signed in (admin switching whose shows to look at)
-  const local = { pieces: [], glazes: [], ideas: [], shows: [], settings: {}, photos: {} };
+  let switchStores = () => {}; // the same for stores
+  const local = { pieces: [], glazes: [], ideas: [], shows: [], stores: [], consign: [], settings: {}, photos: {} };
 
   // ---------- Dates ----------
   // Saved as "2026-04-01", or "2026-04" when only the month is known (both sort right as text). Shown as "01 APR 2026" / "APR 2026".
@@ -957,6 +980,15 @@ import {
       if (!fs) { local[col] = local[col].filter((x) => x.id !== id); syncLocal(); return true; }
       return write(() => deleteDoc(doc(fs, "users", state.showsOf || uidPath, col, id)));
     },
+    // The same, in a named person's private area (stores: the admin can be looking at someone's stores and their own shows)
+    async saveTo(who, col, id, data) {
+      if (!fs) { const i = local[col].findIndex((x) => x.id === id); const rec = { id, ...data }; if (i >= 0) local[col][i] = rec; else local[col].push(rec); syncLocal(); return true; }
+      return write(() => setDoc(doc(fs, "users", who || uidPath, col, id), data));
+    },
+    async removeFrom(who, col, id) {
+      if (!fs) { local[col] = local[col].filter((x) => x.id !== id); syncLocal(); return true; }
+      return write(() => deleteDoc(doc(fs, "users", who || uidPath, col, id)));
+    },
     // Studio-wide settings (the clay body list) live in one document
     async saveSettings(data) {
       if (!fs) { Object.assign(local.settings, data); syncLocal(); return true; }
@@ -1063,8 +1095,10 @@ import {
     state.glazes = local.glazes.slice();
     state.ideas = local.ideas.slice();
     state.shows = local.shows.slice();
+    state.stores = local.stores.slice();
+    state.consign = local.consign.slice();
     state.settings = { ...local.settings };
-    render();
+    render(); refreshStorePage();
   }
 
   function setSync(text) { const el = document.getElementById("sync"); el.textContent = text; el.classList.toggle("ok", text === "Synced"); el.title = text; }
@@ -1150,6 +1184,20 @@ import {
         { name: "Summer Street Market", start: d(40), venue: "Downtown, 3rd Street", fee: "35", paid: true, status: "accepted", indoor: "outdoor", provided: [], bring: "Tent, weights, folding table", notes: "Busy all day. Bring more small pieces next time.", createdAt: now - 5e6, example: true },
         { name: "Spring Pottery Show", start: d(-60), venue: "Riverside Park", fee: "40", status: "interested", deadline: d(-30), indoor: "outdoor", provided: [], bring: "Tent and weights", createdAt: now - 3e6, example: true },
       ].map((x, i) => ({ id: "s" + (i + 1), ...x }));
+      local.stores = [
+        { id: "st1", name: "Corner Gift Shop", deal: "commission", keep: "30", fee: "", payout: "Check by the 10th of each month", days: "",
+          tracking: "Their own item numbers. They print a stock report with how many they have of each (On Hand).", contact: "Pat", address: "45 Main St",
+          payments: [{ id: "pay1", date: d(40), amount: "62.99", note: "Check #1042" }], example: true, createdAt: now - 3e6 },
+        { id: "st2", name: "Riverside Artisan Co-op", deal: "both", keep: "10", fee: "3", rent: "25", rentPer: "month", payout: "Paid out on the 1st", days: "90",
+          tracking: "Price tags with my initials and a number. Unsold pieces go back after 90 days.", payments: [], example: true, createdAt: now - 2e6 }
+      ];
+      local.consign = [
+        { storeId: "st1", pieceId: "p1", name: "Blue serving bowl", code: "091825", qty: "1", price: "64", dateIn: d(70), sales: [], back: [] },
+        { storeId: "st1", name: "Small stamped tray", code: "223695V", qty: "6", price: "39.99", dateIn: d(70), sales: [{ id: "sa1", date: d(45), qty: "2", price: "39.99", share: 55.99 }, { id: "sa2", date: d(12), qty: "1", price: "39.99", share: 27.99 }], back: [] },
+        { storeId: "st1", name: "My favorite mug", code: "411121E", qty: "9", price: "32.99", dateIn: d(20), sales: [], back: [] },
+        { storeId: "st2", name: "Spoon rest", code: "MH-14", qty: "4", price: "18", dateIn: d(100), sales: [{ id: "sa3", date: d(30), qty: "1", price: "18", share: 15.66 }], back: [] },
+        { storeId: "st2", name: "Garlic and oil dish", code: "MH-15", qty: "2", price: "29.99", dateIn: d(20), sales: [], back: [{ id: "bk1", date: d(5), qty: "1" }] }
+      ].map((x, i) => ({ id: "c" + (i + 1), example: true, createdAt: now - 1e6 + i, ...x }));
       local.settings = {};
       setSync("Demo mode"); state.role = "full";
       showApp(true); syncLocal();
@@ -1171,7 +1219,23 @@ import {
       }, (e) => { console.error(e); state.loaded.s = "error"; render(); });
     }
     switchShows = (who) => { if (state.me && iAmAdmin()) watchShows(who || state.me.uid); render(); };
-    const stopData = () => { dataUnsubs.forEach((u) => u()); dataUnsubs = []; state.pieces = []; state.glazes = []; state.settings = {}; state.ideas = []; state.shows = []; state.showsOf = ""; state.members = []; state.requests = []; state.loaded = { p: false, g: false, i: false }; };
+    // Stores, like shows: two lists in the person's private area (the stores, and what's at them)
+    let storesUnsubs = [];
+    function watchStores(who) {
+      storesUnsubs.forEach((u) => u()); storesUnsubs = [];
+      state.storesOf = who; state.stores = []; state.consign = []; state.loaded.st = false;
+      let got = 0;
+      const onErr = (e) => { console.error(e); state.loaded.st = "error"; render(); };
+      const done = (key) => (snap) => {
+        state[key] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        got |= key === "stores" ? 1 : 2; if (got === 3 && state.loaded.st !== "error") state.loaded.st = true;
+        render(); refreshStorePage();
+      };
+      storesUnsubs.push(onSnapshot(collection(fs, "users", who, "stores"), done("stores"), onErr));
+      storesUnsubs.push(onSnapshot(collection(fs, "users", who, "consign"), done("consign"), onErr));
+    }
+    switchStores = (who) => { if (state.me && iAmAdmin()) { closeSheet(); watchStores(who || state.me.uid); } render(); };
+    const stopData = () => { dataUnsubs.forEach((u) => u()); dataUnsubs = []; state.pieces = []; state.glazes = []; state.settings = {}; state.ideas = []; state.shows = []; state.showsOf = ""; state.stores = []; state.consign = []; state.storesOf = ""; state.members = []; state.requests = []; state.loaded = { p: false, g: false, i: false }; };
     function startData() {
       stopData();
       const onErr = (e) => { console.error(e); setSync("Can't load"); toast("Couldn't load the pieces. Check the Firestore rules in the setup guide.", "err"); };
@@ -1194,6 +1258,8 @@ import {
         // Shows are private: they live under the person's own uid, which only they (and the admin) can read
         watchShows(uidPath);
         dataUnsubs.push(() => { if (showsUnsub) { showsUnsub(); showsUnsub = null; } });
+        watchStores(uidPath);
+        dataUnsubs.push(() => { storesUnsubs.forEach((u) => u()); storesUnsubs = []; });
         dataUnsubs.push(onSnapshot(collection(fs, "studio", "shared", "members"), (snap) => { state.members = snap.docs.map((d) => ({ id: d.id, ...d.data() })); refreshPeople(); }, console.error));
         dataUnsubs.push(onSnapshot(collection(fs, "studio", "shared", "requests"), (snap) => { state.requests = snap.docs.map((d) => ({ id: d.id, ...d.data() })); refreshPeople(); render(); }, console.error));
       }
@@ -1329,7 +1395,7 @@ import {
   };
   const priceRange = (p) => { const lo = p.priceLow, hi = p.priceHigh; if (!lo && !hi) return ""; return lo && hi && lo !== hi ? `$${lo}–$${hi}` : `$${lo || hi}`; };
   const piecePhotoIds = (p) => [...pieceIds(p), p.bottomPhotoId].filter(Boolean);
-  const hasExamples = () => state.pieces.some((p) => p.example) || state.glazes.some((g) => g.example) || state.ideas.some((x) => x.example) || state.shows.some((x) => x.example);
+  const hasExamples = () => state.pieces.some((p) => p.example) || state.glazes.some((g) => g.example) || state.ideas.some((x) => x.example) || state.shows.some((x) => x.example) || state.stores.some((x) => x.example) || state.consign.some((x) => x.example);
   const glazePhoto = (g) => (g ? photoSrc(g.photoId) : "");
   const glazeThumb = (g, cls = "thumb") => { const src = glazePhoto(g); return src ? `<img class="${cls}" src="${esc(src)}" alt="">` : `<span class="${cls === "thumb" ? "gdot" : cls || "dot"}" aria-hidden="true"></span>`; };
   const POT_ICON = `<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><path d="M9.5 5.5h7M10.3 5.5c0 2.2-3.3 4-3.3 8.2 0 3.6 2.6 5.3 6 5.3s6-1.7 6-5.3c0-4.2-3.3-6-3.3-8.2" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -1337,7 +1403,7 @@ import {
   // ---------- Render ----------
   function render() {
     document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === state.tab)));
-    document.getElementById("fab-label").textContent = state.tab === "glazes" ? (state.filterType ? `Add ${typeLabel(state.filterType).toLowerCase()}` : "Add glaze or supply") : state.tab === "students" ? (canEdit() ? "Add student piece" : "Add my piece") : state.tab === "ideas" ? "Add inspiration" : state.tab === "shows" ? "Add show" : "Add piece";
+    document.getElementById("fab-label").textContent = state.tab === "glazes" ? (state.filterType ? `Add ${typeLabel(state.filterType).toLowerCase()}` : "Add glaze or supply") : state.tab === "students" ? (canEdit() ? "Add student piece" : "Add my piece") : state.tab === "ideas" ? "Add inspiration" : state.tab === "shows" ? "Add show" : state.tab === "stores" ? "Add store" : "Add piece";
     const v = document.getElementById("view");
     const active = document.activeElement && document.activeElement.id;
     let caret = active === "q" || active === "gq" || active === "iq" ? document.activeElement.selectionStart : null;
@@ -1345,6 +1411,8 @@ import {
     document.getElementById("tabs").hidden = !signedIn || !member;
     document.querySelector('nav.tabs [data-tab="shows"]').hidden = !canSeeShows();
     if (state.tab === "shows" && !canSeeShows()) state.tab = "pieces";
+    document.querySelector('nav.tabs [data-tab="stores"]').hidden = !canSeeStores();
+    if (state.tab === "stores" && !canSeeStores()) state.tab = "pieces";
     document.getElementById("fab").hidden = !signedIn || !(canEdit() || (state.tab === "students" && state.role === "student") || (state.tab === "ideas" && !!state.role));
     document.getElementById("people").hidden = !signedIn || !canEdit();
     const pn = document.getElementById("people-n"); pn.hidden = !state.requests.length; pn.textContent = state.requests.length;
@@ -1356,6 +1424,7 @@ import {
     else if (state.tab === "students") html += piecesHTML(true);
     else if (state.tab === "ideas") html += ideasHTML();
     else if (state.tab === "shows") html += showsHTML();
+    else if (state.tab === "stores") html += storesHTML();
     else html += piecesHTML();
     // Remember which card is at the top of the screen, so when the list changes (someone else adds or removes a piece)
     // that card stays exactly where it was instead of everything shifting under her
@@ -1363,8 +1432,8 @@ import {
     if (window.scrollY > 0 && v.dataset.tab === state.tab) {
       const headBottom = document.querySelector("header").getBoundingClientRect().bottom;
       const card = [...v.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > headBottom + 8);
-      const key = card && card.querySelector("[data-piece], [data-glaze], [data-idea], [data-show]");
-      const att = key && ["piece", "idea", "show", "glaze"].find((a) => key.dataset[a]);
+      const key = card && card.querySelector("[data-piece], [data-glaze], [data-idea], [data-show], [data-store]");
+      const att = key && ["piece", "idea", "show", "store", "glaze"].find((a) => key.dataset[a]);
       if (att) anchor = { sel: `[data-${att}="${CSS.escape(key.dataset[att])}"]`, top: card.getBoundingClientRect().top };
     }
     // While she's typing or dictating into a search box, swap everything around it but leave the box itself alone.
@@ -1543,6 +1612,8 @@ import {
   const shown = () => state.members.filter((m) => !m.hidden);
   // My shows: for full access people ticked "Shows" in People, and always for the admin (who can also look at theirs)
   const canSeeShows = () => !fs || (canEdit() && !!state.myDoc && !!(state.myDoc.hidden || state.myDoc.shows));
+  // My stores: the same, for people ticked "Stores" in People (what she has in shops on consignment)
+  const canSeeStores = () => !fs || (canEdit() && !!state.myDoc && !!(state.myDoc.hidden || state.myDoc.stores));
   const iAmAdmin = () => { const m = state.me && state.members.find((x) => x.id === state.me.uid); return !!(m && m.hidden); };
   const canEdit = () => !fs || state.role === "full";
   const myUid = () => (state.me && state.me.uid) || (fs ? "" : "demo");
@@ -1636,7 +1707,8 @@ import {
         ${m.id === me ? `<span class="chip">You · ${roleOf(m) === "admin" ? "Admin (hidden)" : "Full access"}</span>`
           : `<div class="pp-acts"><select data-role="${esc(m.id)}" aria-label="Access for ${esc(m.name || m.email)}">${roleChoices(m).map(([k, l]) => `<option value="${k}"${roleOf(m) === k ? " selected" : ""}>${l}</option>`).join("")}</select>
              <label class="pp-own"><input type="checkbox" data-owner="${esc(m.id)}"${m.owner ? " checked" : ""}> Glaze owner</label>
-             ${roleOf(m) === "full" ? `<label class="pp-own" title="Gets a private My shows tab"><input type="checkbox" data-shows="${esc(m.id)}"${m.shows ? " checked" : ""}> Shows</label>` : ""}
+             ${roleOf(m) === "full" ? `<label class="pp-own" title="Gets a private My shows tab"><input type="checkbox" data-shows="${esc(m.id)}"${m.shows ? " checked" : ""}> Shows</label>
+               <label class="pp-own" title="Gets a private My stores tab"><input type="checkbox" data-stores="${esc(m.id)}"${m.stores ? " checked" : ""}> Stores</label>` : ""}
              ${m.email ? `<button type="button" class="btn small ghost" data-reset="${esc(m.email)}">Reset password</button>` : ""}
              <button type="button" class="btn small danger" data-remove="${esc(m.id)}">Remove</button></div>`}
       </div>`).join("") || (everyone.length ? "" : `<p class="hint">Loading…</p>`);
@@ -1746,6 +1818,12 @@ import {
       el.querySelector("#pp-add-close").addEventListener("click", () => showAdd(false));
       el.querySelector("#pp-q").addEventListener("input", (e) => { state.ppSearch = e.target.value; refreshPeople(); });
       el.addEventListener("change", async (e) => {
+        const sto = e.target.closest("[data-stores]");
+        if (sto) {
+          try { await updateDoc(memberRef(sto.dataset.stores), { stores: sto.checked }); toast(sto.checked ? "They have a private Stores tab now" : "Stores tab turned off. Their stores are kept.", "ok"); }
+          catch (ex) { console.error(ex); toast("Couldn't change that. Try again.", "err"); refreshPeople(); }
+          return;
+        }
         const sw = e.target.closest("[data-shows]");
         if (sw) {
           try { await updateDoc(memberRef(sw.dataset.shows), { shows: sw.checked }); toast(sw.checked ? "They have a private Shows tab now" : "Shows tab turned off. Their shows are kept.", "ok"); }
@@ -2765,6 +2843,379 @@ import {
     }, { big: true, ro: !canEditIdea(it) });
   }
 
+  // ---------- Stores (private) ----------
+  // Pieces she has in shops on consignment. Each store has its own deal (the share it keeps, fees, rent) and its own way of
+  // tracking (its item numbers, a stock report with how many it has on hand). Saved under her own uid like the shows,
+  // so only she and the admin can see it.
+  //   stores/{id}:  the store, its rules, and the payments she's had from it ({ id, date, amount, note })
+  //   consign/{id}: one line of things at a store: a piece or several of the same, when they went in, what sold
+  //                 (sales: { id, date, qty, price, share }) and what she took back (back: { id, date, qty })
+  // A sale keeps her share as worked out when it was recorded, so changing a store's rules later doesn't change the past.
+  const STORE_DEALS = [["commission", "Commission"], ["rent", "Rent"], ["both", "Rent + commission"]];
+  const num = (v) => { const n = parseFloat(String(v ?? "").replace(/[$,\s]/g, "")); return isFinite(n) ? n : 0; };
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const cash = (n) => (n < -0.004 ? "−" : "") + "$" + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const storesOwner = () => state.storesOf || uidPath || "";
+  const storeById = (id) => state.stores.find((s) => s.id === id);
+  const storeItems = (sid) => state.consign.filter((x) => x.storeId === sid);
+  const soldQty = (it) => (it.sales || []).reduce((n, s) => n + num(s.qty), 0);
+  const backQty = (it) => (it.back || []).reduce((n, b) => n + num(b.qty), 0);
+  const thereQty = (it) => Math.max(0, num(it.qty) - soldQty(it) - backQty(it));
+  // What the store takes from each sale: its share (not for rent-only stores) plus any card or other fee
+  const storeCutPct = (s) => (s.deal === "rent" ? 0 : num(s.keep)) + num(s.fee);
+  const myShare = (s, gross) => round2((gross * Math.max(0, 100 - storeCutPct(s))) / 100);
+  const itemPiece = (it) => (it.pieceId ? pieceById(it.pieceId) : null);
+  const itemName = (it) => (it.name || "").trim() || (itemPiece(it) || {}).name || "Item";
+  const itemPhotoId = (it) => { const p = itemPiece(it); return p ? pieceIds(p)[0] || "" : ""; };
+  function storeTotals(s) {
+    const items = storeItems(s.id);
+    let there = 0, value = 0, sold = 0, gross = 0, earned = 0;
+    for (const it of items) {
+      const t = thereQty(it); there += t; value += t * num(it.price);
+      for (const x of it.sales || []) { sold += num(x.qty); gross += num(x.qty) * num(x.price); earned += num(x.share); }
+    }
+    const paid = (s.payments || []).reduce((n, p) => n + num(p.amount), 0);
+    return { items, there, value: round2(value), sold, gross: round2(gross), earned: round2(earned), paid: round2(paid), owed: round2(earned - paid) };
+  }
+  const dealLine = (s) => [s.deal !== "rent" && num(s.keep) ? `Keeps ${num(s.keep)}%` : "", num(s.fee) ? `${num(s.fee)}% fee` : "",
+    s.deal !== "commission" && num(s.rent) ? `Rent ${cash(num(s.rent))}/${(s.rentPer || "month").trim()}` : "", (s.payout || "").trim()].filter(Boolean).join(" · ");
+  // When unsold things should come back, if the store has a time limit
+  const dueBack = (s, it) => (num(s.days) > 0 && it.dateIn && it.dateIn.length === 10 ? ymd(new Date(new Date(it.dateIn + "T12:00").getTime() + num(s.days) * 864e5)) : "");
+  const storeTile = (label, big, sub = "") => `<div class="stile"><span class="stl">${label}</span><b class="num">${big}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  const storeThumb = (it) => { const id = itemPhotoId(it), src = cachedSrc(id); return id ? `<img class="sthumb" ${src ? `src="${esc(src)}"` : `data-pid="${esc(id)}"`} alt="">` : `<span class="sthumb nopic">${POT_ICON}</span>`; };
+  function fillThumbs(root) { root.querySelectorAll("img.sthumb[data-pid]:not([src])").forEach((img) => loadPhoto(img.dataset.pid).then((src) => { if (src) img.src = shownSrc(img.dataset.pid); })); }
+
+  function storesHTML() {
+    // The admin can switch to anyone who has Stores turned on
+    const me = myUid(), others = fs && iAmAdmin() ? state.members.filter((m) => m.stores && m.id !== me) : [];
+    const whose = state.members.find((m) => m.id === state.storesOf && m.id !== me);
+    const pick = others.length ? `<section class="panel"><label class="f">Whose stores<select data-filter="storesOf" aria-label="Whose stores"><option value="${esc(me)}">Mine</option>${others.map((m) => `<option value="${esc(m.id)}"${state.storesOf === m.id ? " selected" : ""}>${esc(personName(m))}'s</option>`).join("")}</select></label>
+      ${whose ? `<p class="hint" style="margin:6px 0 0">You're looking at ${esc(personName(whose))}'s stores as admin. Anything you change here changes for them.</p>` : ""}</section>` : "";
+    if (fs && !state.loaded.st) return pick + `<section class="panel"><div class="empty">Loading stores…</div></section>`;
+    if (state.loaded.st === "error") return pick + `<section class="panel"><div class="empty">Couldn't load these stores. The Firestore rules may need updating.</div></section>`;
+    const all = state.stores.slice().sort((a, b) => (a.name || "").localeCompare(b.name || "")).map((s) => [s, storeTotals(s)]);
+    const sum = (k) => round2(all.reduce((n, [, t]) => n + t[k], 0));
+    return pick + `
+      <section class="panel">
+        <p class="hint" style="margin:0">Only you can see this. What's at each store, what's sold, and what each store owes you.</p>
+        ${all.length ? `<div class="store-tots" style="margin-top:12px">${storeTile("At the stores", cash(sum("value")), plural(sum("there"), "piece"))}${storeTile("Sold", cash(sum("gross")), plural(sum("sold"), "piece"))}${storeTile("Owed to you", cash(sum("owed")))}</div>` : ""}
+      </section>
+      ${all.length ? `<div class="cards">${all.map(([s, t]) => storeCard(s, t)).join("")}</div>`
+        : `<section class="panel"><div class="empty">No stores yet. Tap “Add store” to add one with its rules.</div></section>`}`;
+  }
+  function storeCard(s, t) {
+    const today = todayStr(), deal = dealLine(s);
+    const late = t.items.filter((it) => thereQty(it) > 0 && dueBack(s, it) && dueBack(s, it) < today).length;
+    return `<article class="card">
+      <button type="button" class="body" data-store="${esc(s.id)}" aria-label="Open ${esc(s.name)}">
+        <span class="name">${esc(s.name)}</span>
+        ${deal ? `<span class="meta">${esc(deal)}</span>` : ""}
+        <span class="meta">${plural(t.there, "piece")} there (${cash(t.value)}) · ${t.sold} sold</span>
+        ${t.owed > 0.004 || late || s.example ? `<span class="chips">${t.owed > 0.004 ? `<span class="chip love">Owed ${cash(t.owed)}</span>` : ""}${late ? `<span class="chip no">${plural(late, "item")} past pick-up date</span>` : ""}${s.example ? `<span class="chip ex">Example</span>` : ""}</span>` : ""}
+        ${s.notes ? `<span class="notes">${esc(s.notes)}</span>` : ""}
+      </button>
+    </article>`;
+  }
+
+  // The store's page. It redraws in place when the data changes (fallback: the store as just saved, until it arrives).
+  function storePageHTML(s) {
+    const t = storeTotals(s), today = todayStr();
+    const byName = (a, b) => itemName(a).localeCompare(itemName(b));
+    const there = t.items.filter((it) => thereQty(it) > 0).sort(byName);
+    const done = t.items.filter((it) => thereQty(it) === 0).sort(byName);
+    const sales = t.items.flatMap((it) => (it.sales || []).map((x) => ({ it, x }))).sort((a, b) => (b.x.date || "").localeCompare(a.x.date || ""));
+    const pays = (s.payments || []).slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    const dealName = (STORE_DEALS.find(([k]) => k === s.deal) || [])[1] || "";
+    const contact = [s.contact, s.phone, s.email].filter(Boolean).join(" · ");
+    const row = (it) => {
+      const due = dueBack(s, it), n = thereQty(it);
+      return `<div class="srow">${storeThumb(it)}<div class="srow-main"><b>${esc(itemName(it))}</b>
+          <small>${esc([it.code ? `#${it.code}` : "", `${n} × ${cash(num(it.price))}`, it.dateIn ? `In ${dateLabel(it.dateIn)}` : ""].filter(Boolean).join(" · "))}</small>
+          ${due ? `<small class="${due < today ? "late" : ""}">${due < today ? "Past pick-up date" : "Pick up by"} ${esc(dateLabel(due))}</small>` : ""}</div>
+        <div class="srow-acts"><button type="button" class="btn small" data-it-sold="${esc(it.id)}">Sold</button><button type="button" class="btn small ghost" data-it-back="${esc(it.id)}">Took back</button><button type="button" class="linkbtn" data-it-edit="${esc(it.id)}">Edit</button></div></div>`;
+    };
+    return `
+      <div class="vhead"><h3>${esc(s.name)}</h3>${dealLine(s) ? `<div class="vsub">${esc(dealLine(s))}</div>` : ""}</div>
+      <div class="store-tots">${storeTile("At the store", cash(t.value), plural(t.there, "piece"))}${storeTile("Sold", cash(t.gross), plural(t.sold, "piece"))}${storeTile("Your share", cash(t.earned))}${storeTile("Paid to you", cash(t.paid))}${storeTile("Owed to you", cash(t.owed))}</div>
+      <div class="store-acts"><button type="button" class="btn small" data-st-add>+ Add items</button>${there.length ? `<button type="button" class="btn small ghost" data-st-count>Update from the store's count</button>` : ""}<button type="button" class="btn small ghost" data-st-pay>Record a payment</button>${there.length ? `<button type="button" class="btn small ghost" data-st-csv>Download list</button>` : ""}</div>
+      <section class="vsect"><h4>At the store (${there.length})</h4>${there.length ? there.map(row).join("") : `<p class="hint">Nothing here right now. Tap “+ Add items” when you drop things off.</p>`}</section>
+      ${sales.length ? `<section class="vsect"><h4>Sold (${t.sold})</h4>${sales.map(({ it, x }) => `<button type="button" class="srow sline" data-it-edit="${esc(it.id)}"><span class="srow-main"><b>${esc(itemName(it))}</b>
+          <small>${esc([dateLabel(x.date), `${num(x.qty)} × ${cash(num(x.price))}`, `you get ${cash(num(x.share))}`].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</section>` : ""}
+      <section class="vsect"><h4>Payments</h4>${pays.length ? pays.map((p) => `<div class="srow"><div class="srow-main"><b>${cash(num(p.amount))}</b><small>${esc([dateLabel(p.date), p.note].filter(Boolean).join(" · "))}</small></div>
+          <div class="srow-acts"><button type="button" class="linkbtn" data-pay-rm="${esc(p.id)}">Remove</button></div></div>`).join("") : `<p class="hint">None recorded yet. When the store pays you, tap “Record a payment”.</p>`}</section>
+      ${vSect("The store's rules", vList(vRow("Deal", dealName) + vRow("Store keeps", s.deal !== "rent" && num(s.keep) ? `${num(s.keep)}% of each sale` : "") + vRow("Card or other fee", num(s.fee) ? `${num(s.fee)}%` : "")
+        + vRow("You get", s.deal ? `${round2(100 - storeCutPct(s))}% of each sale` : "") + vRow("Rent", s.deal !== "commission" && num(s.rent) ? `${cash(num(s.rent))} a ${(s.rentPer || "month").trim()}` : "")
+        + vRow("How they pay you", s.payout) + vRow("Unsold things can stay", num(s.days) ? plural(num(s.days), "day") : "")) + vText("How they keep track", s.tracking))}
+      ${vSect("Contact", vList(vRow("Contact", contact) + vRow("Address", s.address) + vRow("Website", s.website)))}
+      ${vSect("Notes", vText("", s.notes))}
+      ${done.length ? `<details class="vsect st-done"><summary><h4 style="display:inline">All sold or taken back (${done.length})</h4></summary>${done.map((it) => `<button type="button" class="srow sline" data-it-edit="${esc(it.id)}"><span class="srow-main"><b>${esc(itemName(it))}</b>
+          <small>${esc([it.code ? `#${it.code}` : "", `${soldQty(it)} sold`, backQty(it) ? `${backQty(it)} taken back` : ""].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</details>` : ""}
+      <div class="actions"><button class="btn ghost" type="button" data-st-edit>Edit store</button><div class="right"><button class="btn" type="button" data-st-close>Close</button></div></div>`;
+  }
+  function storeView(id, fallback) {
+    const s = storeById(id) || fallback; if (!s) return closeSheet();
+    const pg = document.querySelector(`#sheet-root .store-page[data-store="${CSS.escape(id)}"]`);
+    if (pg) { pg.innerHTML = storePageHTML(s); fillThumbs(pg); return; }
+    openSheet(`<div class="store-page" data-store="${esc(id)}">${storePageHTML(s)}</div>`, (el) => {
+      el.classList.add("view");
+      fillThumbs(el);
+      el.addEventListener("click", async (e) => {
+        const t = e.target, cur = storeById(id) || s;
+        if (t.closest("[data-st-close]")) return closeSheet();
+        if (t.closest("[data-st-edit]")) return storeSheet(cur);
+        if (t.closest("[data-st-add]")) return itemSheet(cur, null);
+        if (t.closest("[data-st-pay]")) return paySheet(cur);
+        if (t.closest("[data-st-count]")) return countSheet(cur);
+        if (t.closest("[data-st-csv]")) return storeCSV(cur);
+        const b = t.closest("[data-it-sold],[data-it-back],[data-it-edit]");
+        if (b) { const it = state.consign.find((x) => x.id === (b.dataset.itSold || b.dataset.itBack || b.dataset.itEdit)); if (!it) return;
+          return b.dataset.itSold ? moveSheet(cur, it, "sold") : b.dataset.itBack ? moveSheet(cur, it, "back") : itemSheet(cur, it); }
+        const rm = t.closest("[data-pay-rm]");
+        if (rm) {
+          const p = (cur.payments || []).find((x) => x.id === rm.dataset.payRm); if (!p) return;
+          if (!confirm(`Remove the ${cash(num(p.amount))} payment from ${dateLabel(p.date) || "this store"}?`)) return;
+          const { id: _, ...data } = cur; data.payments = (cur.payments || []).filter((x) => x.id !== p.id);
+          if (await api.saveTo(storesOwner(), "stores", id, data)) { toast("Payment removed", "ok"); storeView(id, { id, ...data }); }
+        }
+      });
+    }, { big: true });
+  }
+  // A store's page that's open redraws when its stores or items change
+  function refreshStorePage() { const pg = document.querySelector("#sheet-root .store-page"); if (pg) storeView(pg.dataset.store); }
+
+  function storeSheet(s) {
+    const isNew = !s;
+    s = s || { name: "", deal: "commission", rentPer: "month", payments: [] };
+    openSheet(`
+      <h3>${isNew ? "Add a store" : "Edit store"}</h3>
+      <form id="stform" novalidate>
+        <div class="fgrid">
+          ${textIn("st-name", "Store", s.name, "e.g. Mim's Off Main", { full: true })}
+          <div class="f full"><span>The deal</span>${pillSet("st-deal", STORE_DEALS, [s.deal || "commission"], { single: true, label: "The deal" })}</div>
+          ${numIn("st-keep", "Store keeps (%)", s.keep, "e.g. 30", { attrs: "data-com", unit: "% commission" })}
+          ${numIn("st-fee", "Card or other fee (%)", s.fee, "If they take one", { unit: "% fee" })}
+          ${numIn("st-rent", "Rent ($)", s.rent, "e.g. 25", { attrs: "data-rent", pre: "$" })}
+          ${textIn("st-rentper", "Rent is per", s.rentPer || "month", "month", { attrs: "data-rent" })}
+          <p class="hint full" id="st-say"></p>
+          ${textIn("st-payout", "How they pay you", s.payout, "e.g. Check by the 10th of each month", { full: true })}
+          ${numIn("st-days", "Unsold things can stay (days)", s.days, "e.g. 90, if there's a limit", { unit: " days" })}
+          <label class="f full">How they keep track<textarea id="st-track" rows="3" placeholder="e.g. Their own item numbers. They print a stock report with how many they have on hand." ${TEXT_ATTRS} autocapitalize="sentences">${esc(s.tracking)}</textarea></label>
+        </div>
+        <div class="sects">
+          ${sect("contact", "Contact", `
+            ${textIn("st-contact", "Who to talk to", s.contact, "e.g. Mim")}
+            ${textIn("st-phone", "Phone", s.phone, "")}
+            ${textIn("st-email", "Email", s.email, "", { full: true })}
+            ${textIn("st-address", "Address", s.address, "", { full: true })}
+            ${textIn("st-web", "Website", s.website, "", { full: true })}`)}
+          ${sect("notes", "Notes", `<label class="f full">Notes<textarea id="st-notes" rows="4" placeholder="Anything else about this store" ${TEXT_ATTRS} autocapitalize="sentences">${esc(s.notes)}</textarea></label>`)}
+        </div>
+      </form>
+      <div class="actions">
+        ${isNew ? "" : `<button class="btn danger" id="st-del" type="button">Delete</button>`}
+        <div class="right"><button class="btn ghost" type="button" id="st-cancel">Cancel</button><button class="btn" type="submit" form="stform">${isNew ? "Add store" : "Save"}</button></div>
+      </div>`, (el) => {
+      wireForm(el);
+      const v = (id) => el.querySelector("#" + id).value.trim();
+      const deal = () => readPills(el, "st-deal")[0] || "commission";
+      const say = () => {
+        const d = deal(); el.querySelectorAll("[data-com]").forEach((x) => (x.hidden = d === "rent")); el.querySelectorAll("[data-rent]").forEach((x) => (x.hidden = d === "commission"));
+        const cut = (d === "rent" ? 0 : num(v("st-keep"))) + num(v("st-fee"));
+        el.querySelector("#st-say").textContent = `You get ${round2(Math.max(0, 100 - cut))}% of each sale${cut ? `: $100 sold pays you ${cash(myShare({ deal: d, keep: v("st-keep"), fee: v("st-fee") }, 100))}` : ""}.`;
+      };
+      say(); el.addEventListener("input", say); el.addEventListener("click", () => setTimeout(say));
+      el.querySelector("#st-cancel").addEventListener("click", () => (isNew ? closeSheet() : storeView(s.id)));
+      el.querySelector("#stform").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const name = v("st-name");
+        if (!name) { el.querySelector("#st-name").focus(); return toast("Give the store a name.", "warn"); }
+        const d = deal();
+        const data = { name, deal: d, keep: d === "rent" ? "" : v("st-keep").replace(/%$/, ""), fee: v("st-fee").replace(/%$/, ""), rent: d === "commission" ? "" : v("st-rent").replace(/^\$/, ""),
+          rentPer: v("st-rentper") || "month", payout: v("st-payout"), days: v("st-days"), tracking: v("st-track"),
+          contact: v("st-contact"), phone: v("st-phone"), email: v("st-email"), address: v("st-address"), website: v("st-web"), notes: v("st-notes"),
+          payments: s.payments || [], createdAt: s.createdAt || Date.now() };
+        if (s.example) data.example = true;
+        const id = s.id || uid();
+        if (await api.saveTo(storesOwner(), "stores", id, data)) { toast(isNew ? "Store added" : "Saved", "ok"); storeView(id, { id, ...data }); }
+      });
+      if (!isNew) armDelete(el.querySelector("#st-del"), "Delete", async () => {
+        const items = storeItems(s.id);
+        if (items.length && !confirm(`Delete ${s.name} and its ${plural(items.length, "item")}, sales and payments?`)) return;
+        for (const it of items) await api.removeFrom(storesOwner(), "consign", it.id);
+        if (await api.removeFrom(storesOwner(), "stores", s.id)) { closeSheet(); toast("Store deleted", "ok"); }
+      });
+    }, { big: true });
+  }
+
+  // Things going into a store: one of her pieces, or anything typed in, with the store's item number if it uses them
+  function itemSheet(s, it, { date = "" } = {}) {
+    const isNew = !it;
+    it = it || { storeId: s.id, qty: "1", dateIn: date || todayStr(), sales: [], back: [] };
+    const mine = state.pieces.filter((p) => !p.student).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    const hist = [...(it.sales || []).map((x) => ({ k: "sales", x, t: `Sold ${num(x.qty)} × ${cash(num(x.price))} · you get ${cash(num(x.share))}` })),
+      ...(it.back || []).map((x) => ({ k: "back", x, t: `Took back ${num(x.qty)}` }))].sort((a, b) => (b.x.date || "").localeCompare(a.x.date || ""));
+    openSheet(`
+      <h3>${isNew ? `Add to ${esc(s.name)}` : "Edit item"}</h3>
+      <form id="itform" novalidate>
+        <div class="fgrid">
+          <label class="f full">One of your pieces<select id="it-piece"><option value="">Not one in Pieces</option>${mine.map((p) => `<option value="${esc(p.id)}"${p.id === it.pieceId ? " selected" : ""}>${esc(p.name)}${p.artist ? ` (${esc(p.artist)})` : ""}</option>`).join("")}</select></label>
+          ${textIn("it-name", "What it is", it.name, "e.g. Small stamped tray", { full: true })}
+          ${textIn("it-code", "Store's item number", it.code, "If the store uses them")}
+          ${numIn("it-qty", "How many", it.qty, "1")}
+          ${numIn("it-price", "Price each ($)", it.price, "What the store sells it for", { pre: "$" })}
+          ${dateField("it-in", "Dropped off", it.dateIn)}
+          <p class="hint full" id="it-say"></p>
+          <label class="f full">Notes<textarea id="it-notes" rows="2" placeholder="Anything about these" ${TEXT_ATTRS} autocapitalize="sentences">${esc(it.notes)}</textarea></label>
+        </div>
+        ${hist.length ? `<div style="margin-top:16px"><div class="sect-label">Sold and taken back</div>${hist.map((h) => `<div class="srow"><div class="srow-main"><b>${esc(dateLabel(h.x.date) || "No date")}</b><small>${esc(h.t)}</small></div>
+          <div class="srow-acts"><button type="button" class="linkbtn" data-h-rm="${h.k}:${esc(h.x.id)}">Undo</button></div></div>`).join("")}</div>` : ""}
+      </form>
+      <div class="actions">
+        ${isNew ? "" : `<button class="btn danger" id="it-del" type="button">Delete</button>`}
+        <div class="right"><button class="btn ghost" type="button" id="it-cancel">Cancel</button>${isNew ? `<button class="btn ghost" type="button" id="it-next">Add, then another</button>` : ""}<button class="btn" type="submit" form="itform">${isNew ? "Add" : "Save"}</button></div>
+      </div>`, (el) => {
+      wireForm(el);
+      const v = (id) => el.querySelector("#" + id).value.trim();
+      let sales = (it.sales || []).slice(), back = (it.back || []).slice();
+      const say = () => { const p = num(v("it-price")); el.querySelector("#it-say").textContent = p ? `Each one sold pays you ${cash(myShare(s, p))}.` : ""; };
+      say(); el.addEventListener("input", say);
+      el.querySelector("#it-piece").addEventListener("change", (e) => {
+        const p = pieceById(e.target.value); if (!p) return;
+        if (!v("it-name")) el.querySelector("#it-name").value = p.name || "";
+        if (!v("it-price") && (p.priceHigh || p.priceLow)) el.querySelector("#it-price").value = p.priceHigh || p.priceLow;
+        say();
+      });
+      el.addEventListener("click", (e) => {
+        const h = e.target.closest("[data-h-rm]"); if (!h) return;
+        const [k, hid] = h.dataset.hRm.split(":");
+        if (k === "sales") sales = sales.filter((x) => x.id !== hid); else back = back.filter((x) => x.id !== hid);
+        h.closest(".srow").remove(); toast("Undone. Save to keep the change.");
+      });
+      const back2store = () => storeView(s.id);
+      el.querySelector("#it-cancel").addEventListener("click", back2store);
+      const save = async (next) => {
+        if (badDate(el)) return;
+        const pieceId = el.querySelector("#it-piece").value, p = pieceById(pieceId);
+        const name = v("it-name") || (p ? p.name : "");
+        if (!name) { el.querySelector("#it-name").focus(); return toast("Say what it is, or pick one of your pieces.", "warn"); }
+        const qty = Math.round(num(v("it-qty")) || 1), used = sales.reduce((n, x) => n + num(x.qty), 0) + back.reduce((n, x) => n + num(x.qty), 0);
+        if (qty < used) { el.querySelector("#it-qty").focus(); return toast(`${used} of these already sold or came back, so How many can't be less than ${used}.`, "warn"); }
+        const data = { storeId: s.id, pieceId, name, code: v("it-code"), qty: String(qty), price: v("it-price").replace(/^\$/, ""), dateIn: v("it-in"), notes: v("it-notes"),
+          sales, back, createdAt: it.createdAt || Date.now() };
+        if (it.example) data.example = true;
+        if (!(await api.saveTo(storesOwner(), "consign", it.id || uid(), data))) return;
+        toast(isNew ? `Added ${qty > 1 ? `${qty} × ` : ""}${name}` : "Saved", "ok");
+        if (next) itemSheet(s, null, { date: data.dateIn }); else back2store();
+      };
+      el.querySelector("#itform").addEventListener("submit", (e) => { e.preventDefault(); save(false); });
+      if (isNew) el.querySelector("#it-next").addEventListener("click", () => save(true));
+      if (!isNew) armDelete(el.querySelector("#it-del"), "Delete", async () => {
+        if (await api.removeFrom(storesOwner(), "consign", it.id)) { toast("Deleted", "ok"); back2store(); }
+      });
+    }, { big: true });
+  }
+
+  // Recording that some sold, or that she took some back
+  function moveSheet(s, it, kind) {
+    const sold = kind === "sold", n = thereQty(it);
+    openSheet(`
+      <h3>${sold ? "Sold" : "Took back"}: ${esc(itemName(it))}</h3>
+      <p class="hint" style="margin:-6px 0 14px">At ${esc(s.name)}: ${n} there now.</p>
+      <form id="mvform" novalidate><div class="fgrid">
+        ${dateField("mv-date", sold ? "When it sold" : "When", todayStr())}
+        ${numIn("mv-qty", "How many", sold ? "1" : String(n), "")}
+        ${sold ? numIn("mv-price", "Price each ($)", it.price, "", { pre: "$" }) : ""}
+        <p class="hint full" id="mv-say"></p>
+      </div></form>
+      <div class="actions"><div class="right"><button class="btn ghost" type="button" id="mv-cancel">Cancel</button><button class="btn" type="submit" form="mvform">${sold ? "Record sale" : "Record"}</button></div></div>`, (el) => {
+      const v = (id) => { const f = el.querySelector("#" + id); return f ? f.value.trim() : ""; };
+      const say = () => { if (!sold) return; const g = num(v("mv-qty")) * num(v("mv-price")); el.querySelector("#mv-say").textContent = g ? `${cash(g)} sold. You get ${cash(myShare(s, g))}.` : ""; };
+      say(); el.addEventListener("input", say);
+      el.querySelector("#mv-cancel").addEventListener("click", () => storeView(s.id));
+      el.querySelector("#mvform").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (badDate(el)) return;
+        const qty = Math.round(num(v("mv-qty")));
+        if (qty < 1 || qty > n) { el.querySelector("#mv-qty").focus(); return toast(`How many: from 1 to ${n}.`, "warn"); }
+        const { id, ...data } = it, date = v("mv-date") || todayStr();
+        if (sold) { const price = v("mv-price").replace(/^\$/, ""); data.sales = [...(it.sales || []), { id: uid(), date, qty: String(qty), price, share: myShare(s, qty * num(price)) }]; }
+        else data.back = [...(it.back || []), { id: uid(), date, qty: String(qty) }];
+        if (await api.saveTo(storesOwner(), "consign", id, data)) { toast(sold ? "Sale recorded" : "Recorded", "ok"); storeView(s.id); }
+      });
+    });
+  }
+
+  function paySheet(s) {
+    const owed = storeTotals(s).owed;
+    openSheet(`
+      <h3>Payment from ${esc(s.name)}</h3>
+      <p class="hint" style="margin:-6px 0 14px">Owed to you before this: ${cash(owed)}.</p>
+      <form id="payform" novalidate><div class="fgrid">
+        ${dateField("pay-date", "Date", todayStr())}
+        ${numIn("pay-amt", "Amount ($)", owed > 0 ? owed.toFixed(2) : "", "", { pre: "$" })}
+        ${textIn("pay-note", "Note", "", "e.g. Check #1042", { full: true })}
+      </div></form>
+      <div class="actions"><div class="right"><button class="btn ghost" type="button" id="pay-cancel">Cancel</button><button class="btn" type="submit" form="payform">Record payment</button></div></div>`, (el) => {
+      el.querySelector("#pay-cancel").addEventListener("click", () => storeView(s.id));
+      el.querySelector("#payform").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (badDate(el)) return;
+        const amount = num(el.querySelector("#pay-amt").value);
+        if (!amount) { el.querySelector("#pay-amt").focus(); return toast("Type how much they paid.", "warn"); }
+        const { id, ...data } = s;
+        data.payments = [...(s.payments || []), { id: uid(), date: el.querySelector("#pay-date").value || todayStr(), amount: amount.toFixed(2), note: el.querySelector("#pay-note").value.trim() }];
+        if (await api.saveTo(storesOwner(), "stores", id, data)) { toast("Payment recorded", "ok"); storeView(id, { id, ...data }); }
+      });
+    });
+  }
+
+  // For stores that send a stock report: type how many they have of each, and the difference is recorded.
+  // Fewer than here = sold on the report's date at the item's price; more than here = more dropped off.
+  function countSheet(s) {
+    const items = storeItems(s.id).filter((it) => thereQty(it) > 0).sort((a, b) => (a.code || "~").localeCompare(b.code || "~", undefined, { numeric: true }) || itemName(a).localeCompare(itemName(b)));
+    openSheet(`
+      <h3>Update from ${esc(s.name)}'s count</h3>
+      <p class="hint" style="margin:-6px 0 14px">Type how many the store has of each, from its report (On Hand). Fewer than here are recorded as sold on the report's date at the item's price. More than here are added as dropped off.</p>
+      <form id="cntform" novalidate>
+        <div class="fgrid">${dateField("cnt-date", "Report date", todayStr())}</div>
+        <div class="cnt-list" style="margin-top:14px">${items.map((it) => `<label class="srow cnt-row"><span class="srow-main"><b>${esc(itemName(it))}</b><small>${esc([it.code ? `#${it.code}` : "", `${thereQty(it)} here`, cash(num(it.price))].filter(Boolean).join(" · "))}</small></span>
+          <input class="cnt-in" inputmode="numeric" data-cnt="${esc(it.id)}" value="${thereQty(it)}" aria-label="How many ${esc(itemName(it))} the store has"></label>`).join("")}</div>
+        <p class="hint" id="cnt-say" style="margin-top:10px"></p>
+      </form>
+      <div class="actions"><div class="right"><button class="btn ghost" type="button" id="cnt-cancel">Cancel</button><button class="btn" type="submit" form="cntform">Update</button></div></div>`, (el) => {
+      const changes = () => [...el.querySelectorAll("[data-cnt]")].map((inp) => { const it = items.find((x) => x.id === inp.dataset.cnt), v = inp.value.trim(); return { it, inp, now: v === "" ? thereQty(it) : Math.round(num(v)), was: thereQty(it) }; }).filter((c) => c.now !== c.was);
+      const say = () => {
+        const c = changes(), sold = c.filter((x) => x.now < x.was), more = c.filter((x) => x.now > x.was);
+        const n = sold.reduce((t, x) => t + x.was - Math.max(0, x.now), 0), gross = round2(sold.reduce((t, x) => t + (x.was - Math.max(0, x.now)) * num(x.it.price), 0));
+        el.querySelector("#cnt-say").textContent = c.length ? [n ? `${plural(n, "piece")} sold (${cash(gross)}, you get ${cash(myShare(s, gross))})` : "", more.length ? `${more.reduce((t, x) => t + x.now - x.was, 0)} more dropped off` : ""].filter(Boolean).join(" · ") + "." : "No changes yet.";
+        el.querySelectorAll(".cnt-row").forEach((r) => r.classList.toggle("changed", c.some((x) => x.inp.closest(".cnt-row") === r)));
+      };
+      say(); el.addEventListener("input", say);
+      el.querySelector("#cnt-cancel").addEventListener("click", () => storeView(s.id));
+      el.querySelector("#cntform").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (badDate(el)) return;
+        const date = el.querySelector("#cnt-date").value || todayStr(), c = changes();
+        if (!c.length) return storeView(s.id);
+        for (const { it, now, was } of c) {
+          const { id, ...data } = it;
+          if (now < was) { const q = was - Math.max(0, now); data.sales = [...(it.sales || []), { id: uid(), date, qty: String(q), price: it.price || "", share: myShare(s, q * num(it.price)), counted: true }]; }
+          else data.qty = String(num(it.qty) + now - was);
+          await api.saveTo(storesOwner(), "consign", id, data);
+        }
+        toast(`Updated ${plural(c.length, "item")}`, "ok"); storeView(s.id);
+      });
+    }, { big: true });
+  }
+
+  // What's at the store, to check against theirs or hand over
+  function storeCSV(s) {
+    const rows = [["Store item #", "Item", "How many there", "Price each", "Dropped off"]];
+    for (const it of storeItems(s.id).filter((x) => thereQty(x) > 0).sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true })))
+      rows.push([it.code || "", itemName(it), thereQty(it), it.price || "", it.dateIn || ""]);
+    downloadFile(toCSV(rows), `${(s.name || "store").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase()}-${todayStr()}.csv`);
+  }
+
   // ---------- My shows (private) ----------
   // Craft and pottery shows she's thinking about or doing: where, when, what it costs, setting up.
   // Saved under her own uid, so nobody else (not even other full access) can see them. No sales here.
@@ -3127,6 +3578,8 @@ import {
     for (const g of state.glazes.filter((x) => x.example)) { await api.remove("glazes", g.id); glazeIds(g).forEach(dropPhoto); }
     for (const it of state.ideas.filter((x) => x.example)) { await api.remove("ideas", it.id); ideaIds(it).forEach(dropPhoto); }
     for (const sh of state.shows.filter((x) => x.example)) await api.removeMine("shows", sh.id);
+    for (const it of state.consign.filter((x) => x.example)) await api.removeFrom(storesOwner(), "consign", it.id);
+    for (const st of state.stores.filter((x) => x.example)) await api.removeFrom(storesOwner(), "stores", st.id);
     toast("Examples removed", "ok");
   }
 
@@ -3393,7 +3846,7 @@ import {
   document.getElementById("signin").addEventListener("click", (e) => {
     const b = e.target.closest("[data-si]"); if (b) setSiMode(b.dataset.si);
   });
-  document.getElementById("fab").addEventListener("click", () => (state.tab === "glazes" ? glazeSheet(null, { type: state.filterType || "glaze" }) : state.tab === "ideas" ? ideaSheet(null) : state.tab === "shows" ? showSheet(null) : pieceSheet(null, { student: state.tab === "students" })));
+  document.getElementById("fab").addEventListener("click", () => (state.tab === "glazes" ? glazeSheet(null, { type: state.filterType || "glaze" }) : state.tab === "ideas" ? ideaSheet(null) : state.tab === "shows" ? showSheet(null) : state.tab === "stores" ? storeSheet(null) : pieceSheet(null, { student: state.tab === "students" })));
   const view = document.getElementById("view");
   // Swiping photos on a card: remember where each card is, and fetch the next photo as it comes into view
   function loadSlides(strip, i) {
@@ -3424,6 +3877,7 @@ import {
     const zs = t.closest("[data-zoom-show]");
     if (zs) { const x = state.shows.find((y) => y.id === zs.dataset.zoomShow); if (x) viewPhotos(await Promise.all(showIds(x).map(loadPhoto)), Number(zs.dataset.i || 0), x.name); return; }
     const sc = t.closest("[data-show]"); if (sc) return showView(state.shows.find((x) => x.id === sc.dataset.show));
+    const stc = t.closest("[data-store]"); if (stc && !stc.closest("#sheet-root")) return storeView(stc.dataset.store);
     if (t.closest("[data-act='show-past']")) { state.showPast = !state.showPast; return render(); }
     if (t.closest("[data-act='clear-filters']")) { Object.assign(state, { search: "", filterGlaze: "", filterForm: "", filterTag: "", filterStatus: "", filterArtist: "" }); return render(); }
     if (t.closest("[data-act='filter-glaze']")) return pickGlaze(state.filterGlaze, (id) => { state.filterGlaze = id; render(); window.scrollTo(0, 0); }, { filter: true });
@@ -3454,6 +3908,7 @@ import {
   view.addEventListener("change", (e) => {
     const f = e.target.dataset && e.target.dataset.filter;
     if (f === "showsOf") return switchShows(e.target.value);
+    if (f === "storesOf") return switchStores(e.target.value);
     if (f) { state[f] = e.target.value; render(); }
   });
 
