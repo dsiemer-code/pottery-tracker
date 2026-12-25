@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-25T20:29:17Z">
+<meta name="app-build" content="2026-12-25T20:39:58Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -150,7 +150,9 @@ main { padding-block: 18px 110px; display: grid; gap: 16px; }
 .sthumb.nopic { display: grid; place-items: center; color: var(--muted); }
 .sthumb.nopic svg { width: 26px; height: 26px; }
 .st-done summary { cursor: pointer; padding: 6px 0; }
-.cnt-row { cursor: text; }
+.cnt-row .cnt-edit { align-self: flex-start; padding: 2px 0; font-size: .88rem; }
+.cnt-row.flash { animation: cntflash 1.6s ease-out; }
+@keyframes cntflash { from { background: var(--accent-soft); } to { background: transparent; } }
 .cnt-row.changed .cnt-in { border-color: var(--accent); background: var(--accent-soft, #eef3ff); }
 .cnt-in { width: 64px; text-align: center; font: inherit; font-size: 1.05rem; padding: 8px; border: 1px solid var(--line); border-radius: 10px; flex: none; }
 @media (max-width: 520px) { .srow { flex-wrap: wrap; } .srow-acts { width: 100%; justify-content: flex-start; padding-left: 54px; } .cnt-row { flex-wrap: nowrap; } }
@@ -3053,7 +3055,8 @@ import {
   }
 
   // Things going into a store: one of her pieces, or anything typed in, with the store's item number if it uses them
-  function itemSheet(s, it, { date = "" } = {}) {
+  // onDone: where Cancel, Save and Delete go (the store's page, or the count screen when edited from there)
+  function itemSheet(s, it, { date = "", onDone = null } = {}) {
     const isNew = !it;
     it = it || { storeId: s.id, qty: "1", dateIn: date || todayStr(), sales: [], back: [] };
     const mine = state.pieces.filter((p) => !p.student).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
@@ -3097,7 +3100,7 @@ import {
         if (k === "sales") sales = sales.filter((x) => x.id !== hid); else back = back.filter((x) => x.id !== hid);
         h.closest(".srow").remove(); toast("Undone. Save to keep the change.");
       });
-      const back2store = () => storeView(s.id);
+      const back2store = onDone || (() => storeView(s.id));
       el.querySelector("#it-cancel").addEventListener("click", back2store);
       const save = async (next) => {
         if (badDate(el)) return;
@@ -3177,15 +3180,19 @@ import {
 
   // For stores that send a stock report: type how many they have of each, and the difference is recorded.
   // Fewer than here = sold on the report's date at the item's price; more than here = more dropped off.
-  function countSheet(s) {
+  // draft: numbers already typed (kept while she edits an item from here), date: the report date typed, focus: the item to scroll back to
+  function countSheet(s, { draft = {}, date = "", focus = "" } = {}) {
+    s = storeById(s.id) || s;
     const items = storeItems(s.id).sort(byCode);
+    const typed = (it) => (it.id in draft ? draft[it.id] : String(thereQty(it)));
     openSheet(`
       <h3>Update from ${esc(s.name)}'s count</h3>
       <p class="hint" style="margin:-6px 0 14px">Type how many the store has of each, from its report (On Hand). Fewer than here are recorded as sold on the report's date at the item's price. More than here are added as dropped off, including things that were sold out.</p>
       <form id="cntform" novalidate>
-        <div class="fgrid">${dateField("cnt-date", "Report date", todayStr())}</div>
-        <div class="cnt-list" style="margin-top:14px">${items.map((it) => `<label class="srow cnt-row"><span class="srow-main"><b>${esc(itemName(it))}</b><small>${esc([it.code ? `#${it.code}` : "", `${thereQty(it)} here`, num(it.price) ? cash(num(it.price)) : ""].filter(Boolean).join(" · "))}</small></span>
-          <input class="cnt-in" inputmode="numeric" data-cnt="${esc(it.id)}" value="${thereQty(it)}" aria-label="How many ${esc(itemName(it))} the store has"></label>`).join("")}</div>
+        <div class="fgrid">${dateField("cnt-date", "Report date", date || todayStr())}</div>
+        <div class="cnt-list" style="margin-top:14px">${items.map((it) => `<div class="srow cnt-row" data-row="${esc(it.id)}"><span class="srow-main"><b>${esc(itemName(it))}</b><small>${esc([it.code ? `#${it.code}` : "", `${thereQty(it)} here`, num(it.price) ? cash(num(it.price)) : ""].filter(Boolean).join(" · "))}</small>
+            <button type="button" class="linkbtn cnt-edit" data-cnt-edit="${esc(it.id)}" aria-label="Edit ${esc(itemName(it))}">Edit</button></span>
+          <input class="cnt-in" inputmode="numeric" data-cnt="${esc(it.id)}" value="${esc(typed(it))}" aria-label="How many ${esc(itemName(it))} the store has"></div>`).join("")}</div>
         <p class="hint" id="cnt-say" style="margin-top:10px"></p>
       </form>
       <div class="actions"><div class="right"><button class="btn ghost" type="button" id="cnt-cancel">Cancel</button><button class="btn" type="submit" form="cntform">Update</button></div></div>`, (el) => {
@@ -3197,6 +3204,21 @@ import {
         el.querySelectorAll(".cnt-row").forEach((r) => r.classList.toggle("changed", c.some((x) => x.inp.closest(".cnt-row") === r)));
       };
       say(); el.addEventListener("input", say);
+      if (focus) { const r = el.querySelector(`[data-row="${CSS.escape(focus)}"]`); if (r) { r.scrollIntoView({ block: "center" }); r.classList.add("flash"); } }
+      // Edit an item without losing the numbers typed so far (only the ones she changed are kept). If she changes
+      // the item's How many in its edit form, its row starts again from the new number.
+      el.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cnt-edit]"); if (!b) return;
+        const it = items.find((x) => x.id === b.dataset.cntEdit); if (!it) return;
+        const kept = {};
+        el.querySelectorAll("[data-cnt]").forEach((inp) => { const x = items.find((y) => y.id === inp.dataset.cnt); if (x && inp.value.trim() !== String(thereQty(x))) kept[x.id] = inp.value.trim(); });
+        const when = el.querySelector("#cnt-date").value, had = thereQty(it);
+        itemSheet(s, it, { onDone: () => {
+          const now = state.consign.find((x) => x.id === it.id);
+          if (!now || thereQty(now) !== had) delete kept[it.id];
+          countSheet(s, { draft: kept, date: when, focus: it.id });
+        } });
+      });
       el.querySelector("#cnt-cancel").addEventListener("click", () => storeView(s.id));
       el.querySelector("#cntform").addEventListener("submit", async (e) => {
         e.preventDefault();
