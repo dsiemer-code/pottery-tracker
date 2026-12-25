@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pottery Tracker</title>
 <meta name="theme-color" content="#9A4E2F">
-<meta name="app-build" content="2026-12-24T15:30:45Z">
+<meta name="app-build" content="2026-12-25T20:29:17Z">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pottery">
 <link rel="manifest" href="manifest.webmanifest">
@@ -2863,8 +2863,10 @@ import {
   const backQty = (it) => (it.back || []).reduce((n, b) => n + num(b.qty), 0);
   const thereQty = (it) => Math.max(0, num(it.qty) - soldQty(it) - backQty(it));
   // What the store takes from each sale: its share (not for rent-only stores) plus any card or other fee
-  // Item number order, as stores print their reports; things without a number go last, by name
-  const byCode = (a, b) => (!a.code - !b.code) || (a.code || "").localeCompare(b.code || "", undefined, { numeric: true }) || itemName(a).localeCompare(itemName(b));
+  // Item number order, as stores print their reports: character by character, so 090126 comes before 52726
+  // (a leading 0 counts) and numbers before letters. Things without a number go last, by name.
+  const codeSortKey = (it) => String(it.code || "").trim().toUpperCase();
+  const byCode = (a, b) => { const x = codeSortKey(a), y = codeSortKey(b); return (!x - !y) || (x < y ? -1 : x > y ? 1 : 0) || itemName(a).localeCompare(itemName(b)); };
   const storeCutPct = (s) => (s.deal === "rent" ? 0 : num(s.keep)) + num(s.fee);
   const myShare = (s, gross) => round2((gross * Math.max(0, 100 - storeCutPct(s))) / 100);
   const itemPiece = (it) => (it.pieceId ? pieceById(it.pieceId) : null);
